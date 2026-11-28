@@ -9,7 +9,7 @@ import { useEffect, useRef, useState, type PropsWithChildren } from "react";
 import { Notifications } from "@/components/notifications";
 import { useLocale } from "@/hooks/use-locale";
 import { getLocalizedPath, locales, localizeRoute } from "@/lib/i18n";
-import { CartMenu } from "./cart/cart-menu";
+import { CartMenu } from "./cart/components/cart-menu";
 import { CartProvider } from "./cart/cart-provider";
 import { ThemeSelector } from "./theme-selector";
 

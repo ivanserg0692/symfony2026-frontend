@@ -37,8 +37,8 @@ API paths in this table omit `/api/v1`.
 | `/` | Search header, static hero/CTA, category navigation, catalog rows, news previews | GET sections/elements/news | Partial: ordinary catalog selections; no popularity, personalization or banner-management API |
 | `/catalog` | Search input, category/price/stock filters, active filter chips, product grid, pagination | GET catalog/elements and catalog/sections | Partial: Elasticsearch filters; no user sorting; media unresolved |
 | `/category/{id}` | Category heading/description, breadcrumbs, children, filtered grid | GET catalog/sections/{id}, sections, elements with sectionIds[] | Partial: assemble tree and descendant IDs; numeric ID lookup |
-| `/product/{id}` | Single image/fallback, title, price, availability, add button or editable cart quantity, description/categories | GET catalog/elements/{id}; GET cart; POST/PATCH cart/items | Partial: no gallery, variants, specs/reviews; login required to add |
-| `/cart` | Product rows, quantity stepper, remove/clear, estimated totals, confirmation CTA | GET/PATCH/DELETE cart; POST cart/items; GET elements/{id} per product | Partial: cart has IDs/quantities only; no batch enrichment or authoritative quote |
+| `/product/{id}` | Single image/fallback, title, price, availability, add button or editable cart quantity, description/categories | GET catalog/elements/{id}; GET cart; POST/PATCH cart/items | Partial: no gallery, variants, specs/reviews; guest cart available |
+| `/cart` | Product rows, quantity stepper, remove/clear, estimated totals, confirmation CTA | GET/PATCH/DELETE cart; POST cart/items and cart/transfer; GET elements/{id} per product | Partial: cart has IDs/quantities only; no batch enrichment or authoritative quote |
 | `/checkout` | Review cart, price-change/error notice, confirmation button, created-order result | GET cart + catalog details; POST orders; GET orders/{id} | Partial: creates an order; no address/delivery/payment payload |
 | `/login` | Email/password, Turnstile, validation/error/pending states | GET auth/csrf, POST auth/login, GET auth/me | Supported contract; browser cookies/CORS and Turnstile configuration must work |
 | `/account` | Read-only identity, order/notification links, logout | GET auth/me, POST auth/logout | Partial: no profile editing/password-change API |
@@ -53,7 +53,9 @@ API paths in this table omit `/api/v1`.
 
 ### Main shopping flow
 
-Guest browses home/catalog/category/product. Add-to-cart requires login. After successful login, the future implementation should preserve the intended destination/action through an explicitly approved return flow; the existing login currently redirects to news. Do not silently change authentication behavior in a documentation task.
+Guests can add, update and remove items. The storefront checks current catalog availability before adding or changing quantities and stores the guest cart in this browser.
+
+Signing in opens the account cart. On the full cart page, users can merge available guest positions into it, replace it with the guest cart after all items pass the stock check, or keep the account cart and leave guest items for later. Failed positions stay in the guest cart. If the response is lost, retrying replays the same transfer and avoids adding items twice.
 
 The header shows the total number of units in the cart. Hover or activate the cart button to open a panel with product quantities, removal controls and a link to the full cart. The product page uses the same saved quantity.
 
@@ -90,8 +92,8 @@ Candidate first scope: public discovery, reduced product detail, existing login,
 | `/` | Шапка/поиск, статический баннер/CTA, категории, товарные ряды, новости | GET sections/elements/news | Частично: обычные выборки; нет популярности, персонализации, управления баннерами |
 | `/catalog` | Поиск, категории/цена/наличие, chips фильтров, сетка, пагинация | GET catalog/elements, catalog/sections | Частично: фильтры Elasticsearch; нет выбора сортировки, media URL |
 | `/category/{id}` | Заголовок/описание, breadcrumbs, подкатегории, товары | GET catalog/sections/{id}, sections, elements с sectionIds[] | Частично: дерево/ID потомков собрать; числовой ID |
-| `/product/{id}` | Одно изображение/fallback, название, цена, наличие, добавление или изменение количества в корзине, описание/категории | GET catalog/elements/{id}; GET cart; POST/PATCH cart/items | Частично: нет галереи, вариантов, характеристик/отзывов; для покупки вход |
-| `/cart` | Позиции, количество, удаление/очистка, предварительные суммы, CTA | Cart GET/PATCH/DELETE, POST cart/items; GET elements/{id} для каждой позиции | Частично: корзина содержит ID/количество, нет batch enrichment и серверного quote |
+| `/product/{id}` | Одно изображение/fallback, название, цена, наличие, добавление или изменение количества в корзине, описание/категории | GET catalog/elements/{id}; GET cart; POST/PATCH cart/items | Частично: нет галереи, вариантов, характеристик/отзывов; доступна гостевая корзина |
+| `/cart` | Позиции, количество, удаление/очистка, предварительные суммы, CTA | Cart GET/PATCH/DELETE, POST cart/items и cart/transfer; GET elements/{id} для каждой позиции | Частично: корзина содержит ID/количество, нет batch enrichment и серверного quote |
 | `/checkout` | Проверка состава, ошибки/изменение цены, подтверждение, результат | GET cart + детали товаров; POST orders; GET orders/{id} | Частично: заказ создаётся, но адреса/доставки/оплаты нет |
 | `/login` | Email/password, Turnstile, валидация, ошибки/pending | GET auth/csrf, POST auth/login, GET auth/me | Контракт поддерживается; нужны рабочие cookies/CORS/Turnstile |
 | `/account` | Просмотр профиля, ссылки на заказы/уведомления, выход | GET auth/me, POST auth/logout | Частично: нет изменения профиля/пароля |
@@ -106,7 +108,9 @@ Candidate first scope: public discovery, reduced product detail, existing login,
 
 ### Основной путь покупки
 
-Гость просматривает главную/каталог/категорию/товар. Добавление требует входа. Возврат к исходному действию после login нужно явно согласовать при реализации: сейчас вход перенаправляет на новости. Документирование не меняет авторизацию.
+Гость может добавлять и удалять товары, менять их количество. Перед добавлением и изменением количества витрина проверяет актуальный остаток в каталоге. Гостевая корзина хранится в браузере.
+
+После входа открывается корзина аккаунта. На полной странице корзины можно объединить её с доступными гостевыми позициями, заменить её гостевой корзиной после проверки всех остатков или оставить корзину аккаунта и вернуться к гостевым товарам позже. Неперенесённые позиции остаются в браузере. При потере ответа повтор использует тот же ключ операции и не добавляет уже перенесённые позиции повторно.
 
 Шапка показывает общее количество единиц в корзине. По наведению или нажатию открывается панель с количеством по позициям, удалением и ссылкой на полную корзину. Страница товара отображает то же сохранённое количество.
 

@@ -7,7 +7,7 @@ import { useLocale } from "@/hooks/use-locale";
 import { getLocalizedPath } from "@/lib/i18n";
 import { catalogElements } from "@/providers/storefront-resources";
 import type { CatalogElementDetail } from "@/types/catalog";
-import { AddToCart } from "../cart/add-to-cart";
+import { AddToCart } from "../cart/components/add-to-cart";
 import { CatalogPicture } from "../catalog-picture";
 import { ProductPrice } from "./product-card";
 import { ProductListSection } from "./product-list-section";

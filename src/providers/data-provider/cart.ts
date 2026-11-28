@@ -2,7 +2,17 @@
 
 import { apiFetch } from "@/lib/api-client";
 import type { BaseRecord, DataProvider, GetListParams, GetListResponse } from "@refinedev/core";
+import type { CartTransferRequest, CartTransferResult } from "@/types/cart";
 import { sharedMethods } from "./shared";
+
+export async function transferGuestCart(request: CartTransferRequest) {
+  const { data } = await sharedMethods.custom<CartTransferResult, unknown, CartTransferRequest>({
+    url: "/cart/transfer",
+    method: "post",
+    payload: request,
+  });
+  return data;
+}
 
 export const cartDataProvider = {
   ...sharedMethods,

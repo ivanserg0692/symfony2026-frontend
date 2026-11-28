@@ -67,6 +67,7 @@ There are 28 application operations in the combined Gateway schema. Paths below 
 | `GET /stores/{id}` | Numeric store ID | `200 Store` | Public |
 | `GET /cart` | Current cart | `200 Cart` or empty representation | Authenticated owner |
 | `POST /cart/items` | JSON `productId,quantity>=1`; adds to existing quantity | `201` new / `200` updated `CartItem` | Authenticated owner |
+| `POST /cart/transfer` | Guest positions, mode and operation ID | `200` with transferred and unavailable product IDs | Authenticated owner |
 | `PATCH /cart/items/{itemId}` | JSON `quantity>=1` and/or integer `sort`; replaces quantity | `200 CartItem` | Owner |
 | `DELETE /cart/items/{itemId}` | Remove position | `204` | Owner |
 | `DELETE /cart` | Clear cart; idempotent | `204` | Authenticated owner |
@@ -201,6 +202,7 @@ Composer требует PHP >=8.5; основной Symfony использует
 | `GET /stores/{id}` | Числовой ID | Магазин | Публичный |
 | `GET /cart` | Текущая корзина | Корзина либо пустое представление | Владелец |
 | `POST /cart/items` | JSON `productId,quantity>=1`; прибавляет количество | `201` новая / `200` существующая позиция | Владелец |
+| `POST /cart/transfer` | Гостевые позиции, режим и ключ операции | `200` со списками перенесённых и недоступных товаров | Владелец |
 | `PATCH /cart/items/{itemId}` | JSON `quantity>=1` и/или `sort`; заменяет количество | Позиция | Владелец |
 | `DELETE /cart/items/{itemId}` | Удаление позиции | `204` | Владелец |
 | `DELETE /cart` | Очистка, идемпотентно | `204` | Владелец |

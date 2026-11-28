@@ -114,10 +114,10 @@ describe("catalog pages with real providers", () => {
     await act(async () => { await vi.waitFor(() => expect(container.textContent).toContain("По вашему запросу ничего не найдено")); });
   });
 
-  it("shows product details and up to six related products from one catalog request", async () => {
+  it("shows product details and up to ten related products from one catalog request", async () => {
     window.history.replaceState({}, "", "/ru/product/7");
     const handler = fetchMock.getMockImplementation()!;
-    const related = Array.from({ length: 8 }, (_, index) => ({
+    const related = Array.from({ length: 12 }, (_, index) => ({
       ...product, id: index + 8, name: `Похожий товар ${index + 1}`,
     }));
     fetchMock.mockImplementation(async (url: string) => {
@@ -126,7 +126,7 @@ describe("catalog pages with real providers", () => {
         return json({ ...product, sections: [sections[1], sections[0], { ...sections[0], id: 3, active: false }] });
       }
       if (path.endsWith("/catalog/elements")) {
-        return json({ items: [product, ...related], pagination: { total: 9 } });
+        return json({ items: [product, ...related], pagination: { total: related.length + 1 } });
       }
       return handler(url);
     });
@@ -145,9 +145,11 @@ describe("catalog pages with real providers", () => {
     expect(requests[0].searchParams.getAll("sectionIds[]")).toEqual(["2", "1"]);
     expect(container.textContent).toContain("Похожие товары");
     const grid = container.querySelector(".storefront-products");
-    expect(grid?.querySelectorAll(".storefront-product")).toHaveLength(6);
+    expect(grid?.querySelectorAll(".storefront-product")).toHaveLength(10);
     expect(grid?.querySelector('a[href="/ru/product/7"]')).toBeNull();
     expect(grid?.querySelector('a[href="/ru/product/8"]')).not.toBeNull();
+    expect(grid?.querySelector('a[href="/ru/product/17"]')).not.toBeNull();
+    expect(grid?.querySelector('a[href="/ru/product/18"]')).toBeNull();
   });
 
   it("hides related products when the current product is the only match", async () => {

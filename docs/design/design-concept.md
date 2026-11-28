@@ -81,7 +81,7 @@ For `{hasNextPage}` pagination show previous/next without a total. For `{total}`
 
 Two-column desktop composition: one large image/fallback on the left, title, effective price, availability, quantity and primary cart action on the right. Show description and linked categories below. A precise numeric ID remains the lookup key; any future decorative slug must not pretend a slug resolver exists.
 
-No thumbnail gallery, variant selector, characteristics table, rating, review list, seller block, delivery promise or payment-installment option in the first version. Stock is summed availability, not a guarantee for a chosen store. Clicking add as a guest follows the approved login flow.
+No thumbnail gallery, variant selector, characteristics table, rating, review list, seller block, delivery promise or payment-installment option in the first version. Stock is summed availability, not a guarantee for a chosen store. Guests can add items to the cart stored in the current browser after the catalog stock check.
 
 ### Responsive and accessible behavior
 
@@ -113,7 +113,7 @@ Candidate primitives: Button, Input, Card, Breadcrumb, Checkbox, Accordion, Shee
 
 Refine suits existing resource lists, notifications, order history and administrative screens. Compose home/catalog/product/cart/confirmation with ordinary Next.js/React components; these are scenario-driven views, not generic CRUD screens. Public discovery can use server rendering with explicit cache rules; user/session/cart/order data must not leak into shared caches. Exact fetching/cache policy requires a separate reviewed implementation decision.
 
-Ownership: URL parameters own catalog filters/page; local controls own drafts/open state; the server cart owns persisted quantities; a session-scoped client coordinates refresh; a checkout coordinator handles submission/result; backend owns final prices, inventory and order transitions. Do not move all state into one root provider or pass a whole container into every component. Composition is enough for the distinct pages; an interface/registry per screen adds no current value. A small explicit status-to-label mapping remains clearer than polymorphic status objects.
+Ownership: URL parameters own catalog filters/page; local controls own drafts/open state; the server cart owns account quantities and the browser stores guest quantities; a session-scoped client coordinates refresh; a checkout coordinator handles submission/result; backend owns final prices, inventory and order transitions. Do not move all state into one root provider or pass a whole container into every component. Composition is enough for the distinct pages; an interface/registry per screen adds no current value. A small explicit status-to-label mapping remains clearer than polymorphic status objects.
 
 ### Preliminary implementation sequence
 
@@ -183,7 +183,7 @@ This sequence is planning only. No pages, components, dependencies, backend fixe
 
 Desktop: слева одно крупное изображение/fallback, справа название, эффективная цена, наличие, количество и CTA. Ниже описание и категории. Lookup по числовому ID; декоративный slug в будущем не заменяет отсутствующий slug resolver.
 
-В первой версии нет thumbnails, вариантов, таблицы характеристик, рейтинга, отзывов, продавца, обещаний доставки и рассрочки. Наличие суммарное, не для выбранного магазина. Гость переходит в согласованный login-flow.
+В первой версии нет thumbnails, вариантов, таблицы характеристик, рейтинга, отзывов, продавца, обещаний доставки и рассрочки. Наличие суммарное, не для выбранного магазина. Гость добавляет товары в корзину этого браузера после проверки остатка в каталоге.
 
 ### Адаптивность и доступность
 
@@ -215,7 +215,7 @@ Desktop: слева одно крупное изображение/fallback, с�
 
 Refine подходит спискам, уведомлениям, истории заказов, admin UI. Главную/каталог/товар/корзину/подтверждение собирать обычными Next.js/React-компонентами: сценарии не сводятся к CRUD. Для публичной выдачи возможен server rendering с явным cache policy; персональные данные не должны попадать в общий cache. Точная политика требует отдельного решения.
 
-URL владеет фильтрами/страницей, локальные контролы — draft/open, серверная корзина — сохранённым количеством, session client — refresh, checkout coordinator — отправкой/результатом, backend — ценами/остатками/переходами. Не складывать всё в root provider и не передавать контейнер каждому компоненту. Для страниц достаточно композиции; interface/registry на экран не нужны. Простое отображение status→label яснее полиморфных объектов статуса.
+URL владеет фильтрами/страницей, локальные контролы — draft/open, серверная корзина хранит количества аккаунта, браузер хранит количества гостевой корзины, session client — refresh, checkout coordinator — отправкой/результатом, backend — ценами/остатками/переходами. Не складывать всё в root provider и не передавать контейнер каждому компоненту. Для страниц достаточно композиции; interface/registry на экран не нужны. Простое отображение status→label яснее полиморфных объектов статуса.
 
 ### Предварительная последовательность реализации
 

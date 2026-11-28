@@ -8,9 +8,9 @@ import { useId, useRef, useState } from "react";
 import { useLocale } from "@/hooks/use-locale";
 import { getLocalizedPath } from "@/lib/i18n";
 import { loginWithReturn } from "@/lib/login-return";
-import { useCartSession } from "./cart-provider";
+import { useCartSession } from "../cart-provider";
 import { CartQuantity } from "./cart-quantity";
-import { useCartActions, useCartProducts } from "./use-cart";
+import { useCartActions, useCartProducts } from "../hooks/use-cart";
 
 export function CartMenu() {
   const translate = useTranslate();
@@ -21,10 +21,8 @@ export function CartMenu() {
   const panelId = useId();
   const cartPath = getLocalizedPath(locale, "/cart");
   const login = loginWithReturn(locale, cartPath);
-  const signedIn = !!ownerId && cart.error?.statusCode !== 401;
-  const count = !checkingIdentity && signedIn
-    ? cart.data?.data.reduce((total, item) => total + item.quantity, 0) ?? 0
-    : 0;
+  const needsSignIn = cart.error?.statusCode === 401;
+  const count = checkingIdentity || needsSignIn ? 0 : cart.items.reduce((total, item) => total + item.quantity, 0);
 
   return (
     <div className="storefront-cart-menu" onKeyDown={(event) => {
@@ -37,9 +35,9 @@ export function CartMenu() {
         align={{ overflow: { shiftX: true, adjustY: true } }}
         getPopupContainer={(node) => node.parentElement!} destroyOnHidden
         content={<div id={panelId} className="storefront-cart-menu__panel">
-          {checkingIdentity ? <Skeleton active paragraph={false} /> : signedIn ? (
-            <CartMenuItems key={ownerId} login={login} close={() => setOpen(false)} />
-          ) : <CartMenuSignIn login={login} />}
+          {checkingIdentity ? <Skeleton active paragraph={false} /> : needsSignIn ? <CartMenuSignIn login={login} /> : (
+            <CartMenuItems key={ownerId ?? "guest"} login={login} close={() => setOpen(false)} />
+          )}
           <Button block type="primary" href={cartPath} onClick={() => setOpen(false)}>
             {translate("cart.open")}
           </Button>
@@ -71,7 +69,7 @@ function CartMenuItems({ login, close }: { login: string; close: () => void }) {
   const locale = useLocale();
   const { cart } = useCartSession();
   const actions = useCartActions();
-  const items = cart.data?.data ?? [];
+  const items = cart.items;
   const details = useCartProducts(items);
   const products = details.data?.data.products ?? {};
 

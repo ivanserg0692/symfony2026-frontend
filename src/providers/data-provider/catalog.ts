@@ -4,6 +4,10 @@ import type { BaseRecord, CrudFilters, DataProvider, GetListParams } from "@refi
 import { apiFetch } from "@/lib/api-client";
 import { filtersToQuery, getPaginatedList, sharedMethods } from "./shared";
 
+export function getCurrentCatalogStock(resource: string, id: number) {
+  return apiFetch<{ active: boolean; totalStock: number }>(`/${resource}/${id}`, { cache: "no-store" });
+}
+
 // These endpoints expose named query parameters, not a general filter language.
 const catalogFilterOperators: Record<string, readonly string[]> = {
   query: ["eq", "contains"],

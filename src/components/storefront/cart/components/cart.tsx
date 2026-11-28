@@ -2,7 +2,7 @@
 
 import { ShoppingCartOutlined } from "@ant-design/icons";
 import { useTranslate } from "@refinedev/core";
-import { Alert, Button, Card, InputNumber, Popconfirm, Result, Skeleton } from "antd";
+import { Alert, Button, Card, Collapse, InputNumber, Popconfirm, Result, Skeleton } from "antd";
 import Link from "next/link";
 import { useState } from "react";
 import { useLocale } from "@/hooks/use-locale";
@@ -10,10 +10,11 @@ import { getLocalizedPath } from "@/lib/i18n";
 import { loginWithReturn } from "@/lib/login-return";
 import type { CartItem } from "@/types/cart";
 import type { CatalogElementDetail } from "@/types/catalog";
-import { CatalogPicture, PictureAttribution } from "../catalog-picture";
-import { effectiveCatalogPrice, formatCatalogAmount } from "../catalog/price";
-import { useCartSession } from "./cart-provider";
-import { useCartActions, useCartProducts } from "./use-cart";
+import { CatalogPicture, PictureAttribution } from "../../catalog-picture";
+import { effectiveCatalogPrice, formatCatalogAmount } from "../../catalog/price";
+import { useCartSession } from "../cart-provider";
+import { CartTransfer, CartTransferStatus } from "./cart-transfer";
+import { useCartActions, useCartProducts } from "../hooks/use-cart";
 
 export function StorefrontCart() {
   const translate = useTranslate();
@@ -24,9 +25,9 @@ export function StorefrontCart() {
   return (
     <>
       <h1>{translate("storefront.cart")}</h1>
-      {checkingIdentity ? <Skeleton active /> : ownerId ? (
-        <CartContents key={ownerId} login={login} />
-      ) : <SignInRequired login={login} />}
+      {checkingIdentity ? <Skeleton active /> : (
+        <CartContents key={ownerId ?? "guest"} login={login} />
+      )}
     </>
   );
 }
@@ -43,9 +44,10 @@ function SignInRequired({ login }: { login: string }) {
 function CartContents({ login }: { login: string }) {
   const translate = useTranslate();
   const locale = useLocale();
-  const { cart } = useCartSession();
+  const { cart, ownerId, guestCart } = useCartSession();
+  const guestItems = guestCart.items;
   const actions = useCartActions();
-  const items = cart.data?.data ?? [];
+  const items = cart.items;
   const details = useCartProducts(items);
   const products = details.data?.data.products ?? {};
   const estimate = cartEstimate(items, products);
@@ -60,12 +62,10 @@ function CartContents({ login }: { login: string }) {
   );
 
   const catalogPath = getLocalizedPath(locale, "/catalog");
-  if (!items.length) return (
+  const currentCart = items.length === 0 ? (
     <Result className="storefront-cart__state" icon={<ShoppingCartOutlined />} title={translate("cart.empty")}
       extra={<Button type="primary" href={catalogPath}>{translate("storefront.toCatalog")}</Button>} />
-  );
-
-  return (
+  ) : (
     <>
       {actions.error && <Alert type="error" showIcon message={translate(actions.error)} />}
       {details.data?.data.hasLookupError && (
@@ -76,9 +76,11 @@ function CartContents({ login }: { login: string }) {
         <ul className="storefront-cart__items">
           {items.map((item) => (
             <CartRow key={item.id} item={item} product={products[item.catalogElementId]}
-              loading={details.isPending} busy={actions.busy}
-              update={(quantity) => actions.update(item.id, quantity)}
-              remove={() => void actions.remove(item.id)} />
+              loading={details.isPending} actions={{
+                busy: actions.busy,
+                update: (quantity) => actions.update(item.id, quantity),
+                remove: () => void actions.remove(item.id),
+              }} />
           ))}
         </ul>
         <aside aria-labelledby="cart-total">
@@ -103,28 +105,104 @@ function CartContents({ login }: { login: string }) {
           </Card>
         </aside>
       </div>
-      <div className="storefront-cart__footer">
-        <Popconfirm title={translate("cart.clearConfirm")} okText={translate("cart.clear")}
-          cancelText={translate("cart.cancel")} onConfirm={actions.clear}>
-          <Button danger disabled={actions.busy}>{translate("cart.clear")}</Button>
-        </Popconfirm>
-      </div>
+      <ClearCartButton clear={actions.clear} disabled={actions.busy} />
+    </>
+  );
+
+  return (
+    <>
+      {ownerId && <CartTransferStatus />}
+      {ownerId && guestItems.length > 0 ? (
+        <Collapse defaultActiveKey={["current"]} items={[
+          {
+            key: "guest",
+            label: translate("cart.guestSection", { count: guestItems.length }),
+            children: (
+              <>
+                <GuestCartItems items={guestItems} />
+                <CartTransfer />
+              </>
+            ),
+          },
+          {
+            key: "current",
+            label: translate("cart.currentSection", { count: items.length }),
+            children: <div className="storefront-cart__section">{currentCart}</div>,
+          },
+        ]} />
+      ) : (
+        <>
+          {ownerId && <CartTransfer />}
+          {currentCart}
+        </>
+      )}
     </>
   );
 }
 
-function CartRow({ item, product, loading, busy, update, remove }: {
+function GuestCartItems({ items }: { items: CartItem[] }) {
+  const translate = useTranslate();
+  const { transfer } = useCartSession();
+  const actions = useCartActions("guest");
+  const details = useCartProducts(items);
+  const products = details.data?.data.products ?? {};
+
+  return (
+    <div className="storefront-cart__section">
+      {actions.error && <Alert type="error" showIcon message={translate(actions.error)} />}
+      {details.data?.data.hasLookupError && (
+        <Alert type="warning" showIcon message={translate("cart.productLookupError")}
+          action={<Button loading={details.isFetching} onClick={() => void details.refetch()}>{translate("storefront.retry")}</Button>} />
+      )}
+      <ul className="storefront-cart__items">
+        {items.map((item) => (
+          <CartRow key={item.id} item={item} product={products[item.catalogElementId]}
+            loading={details.isPending} quantityIdPrefix="guest-cart-quantity" actions={{
+              busy: actions.busy,
+              update: (quantity) => actions.update(item.id, quantity),
+              remove: () => void actions.remove(item.id),
+            }} />
+        ))}
+      </ul>
+      <ClearCartButton guest clear={actions.clear} disabled={actions.busy || !!transfer.pendingMode} />
+    </div>
+  );
+}
+
+function ClearCartButton({ clear, disabled, guest = false }: {
+  clear: () => Promise<boolean>;
+  disabled: boolean;
+  guest?: boolean;
+}) {
+  const translate = useTranslate();
+  const label = translate(guest ? "cart.clearGuest" : "cart.clear");
+
+  return (
+    <div className="storefront-cart__footer">
+      <Popconfirm title={translate(guest ? "cart.clearGuestConfirm" : "cart.clearConfirm")} okText={label}
+        cancelText={translate("cart.cancel")} onConfirm={clear} disabled={disabled}>
+        <Button danger disabled={disabled}>{label}</Button>
+      </Popconfirm>
+    </div>
+  );
+}
+
+function CartRow({ item, product, loading, actions, quantityIdPrefix = "cart-quantity" }: {
   item: CartItem;
   product?: CatalogElementDetail;
   loading: boolean;
-  busy: boolean;
-  update: (quantity: number) => Promise<boolean>;
-  remove: () => void;
+  quantityIdPrefix?: string;
+  actions: {
+    busy: boolean;
+    update: (quantity: number) => Promise<boolean>;
+    remove: () => void;
+  };
 }) {
   const translate = useTranslate();
   const locale = useLocale();
   const [draft, setDraft] = useState<number | null>();
   const quantity = draft === undefined ? item.quantity : draft;
+  const quantityId = `${quantityIdPrefix}-${item.id}`;
   const active = product?.active === true;
   const name = product?.name || translate("cart.productNumber", { id: item.catalogElementId });
   const price = active ? effectiveCatalogPrice(product.productPrices) : null;
@@ -144,18 +222,18 @@ function CartRow({ item, product, loading, busy, update, remove }: {
       </div>
       <form className="storefront-cart__quantity" onSubmit={async (event) => {
         event.preventDefault();
-        if (!canSave || busy) return;
-        await update(quantity);
+        if (!canSave || actions.busy) return;
+        await actions.update(quantity);
         setDraft(undefined);
       }}>
-        <label htmlFor={`cart-quantity-${item.id}`}>{translate("cart.quantity")}</label>
+        <label htmlFor={quantityId}>{translate("cart.quantity")}</label>
         <div className="storefront-cart__controls">
-          <InputNumber id={`cart-quantity-${item.id}`} min={1} precision={0} value={quantity}
-            disabled={busy || loading || !active || product.totalStock <= 0} onChange={setDraft} />
-          <Button htmlType="submit" disabled={busy || !active || product.totalStock <= 0 || !canSave}>{translate("cart.save")}</Button>
+          <InputNumber id={quantityId} min={1} precision={0} value={quantity}
+            disabled={actions.busy || loading || !active || product.totalStock <= 0} onChange={setDraft} />
+          <Button htmlType="submit" disabled={actions.busy || !active || product.totalStock <= 0 || !canSave}>{translate("cart.save")}</Button>
         </div>
       </form>
-      <Button className="storefront-cart__remove" danger type="text" disabled={busy} onClick={remove}>{translate("cart.remove")}</Button>
+      <Button className="storefront-cart__remove" danger type="text" disabled={actions.busy} onClick={actions.remove}>{translate("cart.remove")}</Button>
     </li>
   );
 }

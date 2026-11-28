@@ -26,3 +26,16 @@ export type AddCartItem = {
 export type UpdateCartItem =
   | { quantity: number; sort?: number }
   | { quantity?: number; sort: number };
+
+export type CartTransferMode = "merge" | "replace";
+
+export type CartTransferRequest = {
+  operationId: string;
+  mode: CartTransferMode;
+  items: AddCartItem[];
+};
+
+export type CartTransferResult = {
+  transferred: number[];
+  unavailable: number[];
+};

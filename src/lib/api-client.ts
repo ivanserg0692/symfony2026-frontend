@@ -117,7 +117,7 @@ export class ApiClient {
 
     const gateway = this.apiUrl.replace(/\/$/, "");
     const cartRequest = url.startsWith(`${gateway}/`) &&
-      /^\/cart(?:\/items(?:\/\d+)?)?$/.test(new URL(url).pathname.slice(new URL(gateway).pathname.length));
+      /^\/cart(?:\/transfer|\/items(?:\/\d+)?)?$/.test(new URL(url).pathname.slice(new URL(gateway).pathname.length));
     const destination = cartRequest && process.env.NODE_ENV === "development" && typeof window !== "undefined"
       ? new URL(`/api/v1${url.slice(gateway.length)}`, window.location.origin).toString()
       : url;

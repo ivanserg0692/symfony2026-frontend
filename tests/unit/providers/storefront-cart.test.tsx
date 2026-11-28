@@ -3,10 +3,11 @@ import { createRoot, type Root } from "react-dom/client";
 import { Refine, useInvalidateAuthStore } from "@refinedev/core";
 import type { PropsWithChildren } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AddToCart } from "@/components/storefront/cart/add-to-cart";
-import { StorefrontCart } from "@/components/storefront/cart/cart";
-import { CartMenu } from "@/components/storefront/cart/cart-menu";
+import { AddToCart } from "@/components/storefront/cart/components/add-to-cart";
+import { StorefrontCart } from "@/components/storefront/cart/components/cart";
+import { CartMenu } from "@/components/storefront/cart/components/cart-menu";
 import { CartProvider } from "@/components/storefront/cart/cart-provider";
+import { guestCartKey, readGuestCart } from "@/components/storefront/cart/guest-cart-storage";
 import { ProductCard } from "@/components/storefront/catalog/product-card";
 import { safeLoginReturn } from "@/lib/login-return";
 import { authProviderClient } from "@/providers/auth-provider/auth-provider.client";
@@ -14,7 +15,7 @@ import { dataProviders } from "@/providers/data-provider";
 import { storefrontResources } from "@/providers/storefront-resources";
 import { createI18nProvider } from "@/providers/i18n-provider";
 import { AppThemeProvider } from "@/providers/theme-provider";
-import type { CartItem } from "@/types/cart";
+import type { CartItem, CartTransferResult } from "@/types/cart";
 import type { CatalogElement } from "@/types/catalog";
 import { json } from "./api-mock";
 
@@ -62,6 +63,9 @@ describe("storefront cart", () => {
   let itemUpdateStatus: number;
   let addStatus: number;
   let cartStatus: number;
+  let catalogStock: number;
+  let loseTransferResponse: boolean;
+  let completedTransfers: Map<string, CartTransferResult>;
   let waitForCartResponse: Promise<void> | undefined;
   let requests: { path: string; method: string; body: unknown }[];
 
@@ -72,7 +76,11 @@ describe("storefront cart", () => {
     document.body.append(container);
     root = createRoot(container);
     vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
+    window.localStorage.removeItem(guestCartKey);
     ownerId = 4;
+    catalogStock = 5;
+    loseTransferResponse = false;
+    completedTransfers = new Map();
     items = [position(21, 7, 2), position(22, 404, 1)];
     itemUpdateStatus = addStatus = cartStatus = 200;
     requests = [];
@@ -88,7 +96,7 @@ describe("storefront cart", () => {
       if (path === "/auth/refresh") return json({}, 401);
       if (path === "/auth/logout") return new Response(null, { status: 204 });
       if (path === "/catalog/elements/7") return json({
-        id: 7, name: "Клавиатура", active: true, totalStock: 5, picture: null,
+        id: 7, name: "Клавиатура", active: true, totalStock: catalogStock, picture: null,
         productPrices: [{ price: 12345, currency: "RUB", active: true, validFrom: null,
           validTo: null, priceType: { active: true, code: "BASE" } }],
       });
@@ -96,6 +104,34 @@ describe("storefront cart", () => {
       if (path === "/cart" && method === "GET") {
         if (waitForCartResponse) await waitForCartResponse;
         return cartStatus === 200 ? json({ id: ownerId, items }) : json({}, cartStatus);
+      }
+      if (path === "/cart/transfer" && method === "POST") {
+        const previous = completedTransfers.get(body.operationId);
+        if (previous) return json(previous);
+
+        const result: CartTransferResult = { transferred: [], unavailable: [] };
+        const replace = body.mode === "replace";
+        for (const line of body.items) {
+          const existing = items.find(({ catalogElementId }) => catalogElementId === line.productId);
+          const quantity = line.quantity + (replace ? 0 : (existing?.quantity ?? 0));
+          if (line.productId !== 7 || quantity > catalogStock) {
+            result.unavailable.push(line.productId);
+            continue;
+          }
+          result.transferred.push(line.productId);
+        }
+        if (replace && result.unavailable.length) result.transferred = [];
+        if (replace && result.transferred.length) items = [];
+        for (const line of body.items) {
+          if (!result.transferred.includes(line.productId)) continue;
+          const existing = items.find(({ catalogElementId }) => catalogElementId === line.productId);
+          items = [position(existing?.id ?? 21, line.productId, line.quantity + (existing?.quantity ?? 0)),
+            ...items.filter(({ catalogElementId }) => catalogElementId !== line.productId)];
+        }
+        completedTransfers.set(body.operationId, result);
+
+        if (loseTransferResponse) throw new TypeError("Connection closed");
+        return json(result);
       }
       if (path === "/cart/items" && method === "POST") {
         if (addStatus !== 200) return json({}, addStatus);
@@ -156,23 +192,256 @@ describe("storefront cart", () => {
       }
     }
   };
-  const click = (button: HTMLButtonElement) => act(async () => button.click());
+  const click = (element: HTMLElement) => act(async () => element.click());
+  const section = (label: string) => Array.from(container.querySelectorAll<HTMLElement>("[aria-expanded]"))
+    .find((element) => element.textContent?.trim() === label);
+  const openGuest = async (count: number) => {
+    const label = "Гостевая корзина (" + count + ")";
+    await waitFor(() => expect(section(label)).toHaveAttribute("aria-expanded", "false"));
+    await click(section(label)!);
+  };
   const change = (input: HTMLInputElement, value: string) => act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
     input.dispatchEvent(new Event("input", { bubbles: true }));
   });
 
-  it("offers a localized sign-in from the cart and item without requesting cart data for a guest", async () => {
+  it("checks guest stock, persists the cart across remounts and removes guest items locally", async () => {
     ownerId = null;
-    await mount(<><CartMenu /><StorefrontCart /><ProductCard product={catalogProduct} /></>);
-    await waitFor(() => expect(links()).toContain("/ru/login?to=%2Fru%2Fcart"));
-    expect(container.querySelector(".storefront-product .storefront-add a"))
-      .toHaveAttribute("href", "/ru/login?to=%2Fru%2Fproduct%2F7");
-    await click(cartTrigger());
-    await waitFor(() => expect(cartTrigger()).toHaveAttribute("aria-expanded", "true"));
-    expect(links()).toContain("/ru/cart");
-    expect(container.querySelector(".storefront-cart-menu__panel a")?.getAttribute("href")).toBe("/ru/login?to=%2Fru%2Fcart");
+    const view = <><CartMenu /><StorefrontCart /><ProductCard product={catalogProduct} /></>;
+    const product = () => container.querySelector<HTMLElement>(".storefront-add")!;
+    await mount(view);
+    await waitFor(() => expect(buttons("В корзину")[0]).toBeEnabled());
+
+    catalogStock = 0;
+    await click(buttons("В корзину")[0]);
+    await waitFor(() => expect(text()).toContain("Недостаточно товара в наличии."));
+    expect(readGuestCart().items).toEqual([]);
+
+    catalogStock = 5;
+    await click(buttons("В корзину")[0]);
+    await waitFor(() => expect(quantityInput(product())).toHaveValue("1"));
+    const original = readGuestCart().items[0];
+    expect(original).toMatchObject({ id: expect.any(Number), sort: 0, productId: 7 });
+    expect(Date.parse(original.createdAt)).toBeGreaterThan(0);
+    expect(original.updatedAt).toBe(original.createdAt);
+
+    await click(increase(product()));
+    await waitFor(() => expect(quantityInput(product())).toHaveValue("2"));
+    expect(readGuestCart().items).toEqual([expect.objectContaining({
+      id: original.id, productId: 7, quantity: 2, sort: original.sort, createdAt: original.createdAt,
+    })]);
+    expect(Date.parse(readGuestCart().items[0].updatedAt)).toBeGreaterThanOrEqual(Date.parse(original.updatedAt));
+    expect(cartTrigger()).toHaveAccessibleName("Корзина, количество товаров: 2");
+
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    await mount(view);
+    await waitFor(() => expect(quantityInput(product())).toHaveValue("2"));
+    await click(buttons("Удалить")[0]);
+    await waitFor(() => expect(text()).toContain("Корзина пуста"));
+    expect(window.localStorage.getItem(guestCartKey)).toBeNull();
     expect(requests.filter(({ path }) => path.startsWith("/cart"))).toEqual([]);
+  });
+
+  it("refreshes the guest cart when another tab writes or clears storage", async () => {
+    ownerId = null;
+    await mount(<><CartMenu /><StorefrontCart /></>);
+    await waitFor(() => expect(text()).toContain("Корзина пуста"));
+
+    await act(async () => {
+      const newValue = JSON.stringify({ items: [{ productId: 7, quantity: 2, lineId: "guest-7" }] });
+      window.localStorage.setItem(guestCartKey, newValue);
+      window.dispatchEvent(new StorageEvent("storage", { key: guestCartKey, newValue, storageArea: window.localStorage }));
+    });
+    await waitFor(() => expect(text()).toContain("Клавиатура"));
+    expect(cartTrigger()).toHaveAccessibleName("Корзина, количество товаров: 2");
+
+    await act(async () => {
+      window.localStorage.clear();
+      window.dispatchEvent(new StorageEvent("storage", { storageArea: window.localStorage }));
+    });
+    await waitFor(() => expect(text()).toContain("Корзина пуста"));
+  });
+
+  it("retries a guest read failure and migrates missing position fields without changing saved metadata", async () => {
+    ownerId = null;
+    const saved = {
+      id: 1, productId: 404, quantity: 1, lineId: "guest-404", sort: 1,
+      createdAt: "2026-11-01T00:00:00.000Z", updatedAt: "2026-11-02T00:00:00.000Z",
+    };
+    window.localStorage.setItem(guestCartKey, JSON.stringify({
+      items: [{ productId: 7, quantity: 1, lineId: "guest-7" }, saved],
+    }));
+    const originalGetItem = Storage.prototype.getItem;
+    const read = vi.spyOn(Storage.prototype, "getItem").mockImplementation(function (this: Storage, key) {
+      if (key === guestCartKey) throw new Error("Storage unavailable");
+      return originalGetItem.call(this, key);
+    });
+    try {
+      await mount(<StorefrontCart />);
+      await waitFor(() => expect(text()).toContain("Не удалось загрузить корзину."));
+    } finally {
+      read.mockRestore();
+    }
+
+    await click(buttons("Повторить")[0]);
+    await waitFor(() => expect(text()).toContain("Клавиатура"));
+    expect(text()).not.toContain("Не удалось загрузить корзину.");
+    const migrated = JSON.parse(window.localStorage.getItem(guestCartKey)!);
+    expect(migrated.items).toEqual([
+      expect.objectContaining({ id: 2, productId: 7, sort: 0, lineId: "guest-7" }),
+      saved,
+    ]);
+  });
+
+  it("confirms before clearing only the guest cart", async () => {
+    window.localStorage.setItem(guestCartKey, JSON.stringify({ items: [{ productId: 7, quantity: 1, lineId: "guest-7" }] }));
+    await mount(<StorefrontCart />);
+    await openGuest(1);
+    const current = section("Текущая корзина (2)")!;
+    const guest = section("Гостевая корзина (1)")!;
+    expect(current).toHaveAttribute("aria-expanded", "true");
+    expect(guest).toHaveAttribute("aria-expanded", "true");
+    await waitFor(() => {
+      const input = container.querySelector("#guest-cart-quantity-" + readGuestCart().items[0].id);
+      expect(input?.closest(".storefront-cart__item")).toHaveTextContent("Клавиатура");
+      expect(input).toHaveValue("1");
+      expect(input).toBeEnabled();
+    });
+    await click(current);
+    expect(current).toHaveAttribute("aria-expanded", "false");
+    expect(guest).toHaveAttribute("aria-expanded", "true");
+
+    await click(guest);
+    expect(guest).toHaveAttribute("aria-expanded", "false");
+    await click(guest);
+    expect(guest).toHaveAttribute("aria-expanded", "true");
+
+    const clearButtons = () => buttons("Очистить гостевую корзину");
+    await click(clearButtons()[0]);
+    await waitFor(() => expect(document.body.textContent).toContain("Удалить все товары из гостевой корзины?"));
+    expect(readGuestCart().items).toHaveLength(1);
+    await click(buttons("Отмена")[0]);
+    expect(readGuestCart().items).toHaveLength(1);
+
+    await click(clearButtons()[0]);
+    await waitFor(() => expect(clearButtons()[1]).toBeEnabled());
+    await click(clearButtons()[1]);
+    await waitFor(() => expect(section("Гостевая корзина (1)")).toBeUndefined());
+    expect(window.localStorage.getItem(guestCartKey)).toBeNull();
+    expect(container.querySelector("#cart-quantity-21")).toHaveValue("2");
+    expect(requests.filter(({ path, method }) => path.startsWith("/cart") && method !== "GET")).toEqual([]);
+  });
+
+  it("edits and removes guest items without mutating the signed-in cart", async () => {
+    window.localStorage.setItem(guestCartKey, JSON.stringify({ items: [{ productId: 7, quantity: 1, lineId: "guest-7" }] }));
+    await mount(<StorefrontCart />);
+    await openGuest(1);
+
+    const migrated = JSON.parse(window.localStorage.getItem(guestCartKey)!).items[0];
+    expect(migrated).toMatchObject({ id: expect.any(Number), productId: 7, sort: 0, lineId: "guest-7" });
+    expect(migrated.id).not.toBe(migrated.productId);
+    expect(Date.parse(migrated.createdAt)).toBeGreaterThan(0);
+    expect(migrated.updatedAt).toBe(migrated.createdAt);
+    const input = container.querySelector<HTMLInputElement>("#guest-cart-quantity-" + migrated.id)!;
+    const row = input.closest("li")!;
+    const rowButton = (label: string) => buttons(label).find((button) => row.contains(button))!;
+    await waitFor(() => expect(input).toBeEnabled());
+    await change(input, "6");
+    await click(rowButton("Сохранить"));
+    await waitFor(() => {
+      expect(row.closest(".storefront-cart__section")).toHaveTextContent("Недостаточно товара в наличии.");
+      expect(input).toHaveValue("1");
+    });
+    expect(readGuestCart().items[0].quantity).toBe(1);
+
+    await change(input, "3");
+    await click(rowButton("Сохранить"));
+    await waitFor(() => expect(readGuestCart().items[0].quantity).toBe(3));
+    expect(input).toHaveValue("3");
+    expect(container.querySelector("#cart-quantity-21")).toHaveValue("2");
+
+    await click(rowButton("Удалить"));
+    await waitFor(() => expect(section("Гостевая корзина (1)")).toBeUndefined());
+    expect(row.isConnected).toBe(false);
+    expect(readGuestCart().items).toEqual([]);
+    expect(requests.filter(({ path, method }) => path.startsWith("/cart") && method !== "GET")).toEqual([]);
+  });
+
+  it("replays an unacknowledged merge after reload and keeps only unavailable guest lines", async () => {
+    window.localStorage.setItem(guestCartKey, JSON.stringify({ items: [
+      { productId: 7, quantity: 1, lineId: "guest-7" },
+      { productId: 404, quantity: 1, lineId: "guest-404" },
+    ] }));
+    loseTransferResponse = true;
+    await mount(<StorefrontCart />);
+    await openGuest(2);
+    await waitFor(() => expect(buttons("Объединить корзины")[0]).toBeEnabled());
+    await click(buttons("Объединить корзины")[0]);
+    await waitFor(() => expect(text()).toContain("Не удалось подтвердить перенос."));
+    expect(readGuestCart().items).toHaveLength(2);
+    expect(items.find(({ catalogElementId }) => catalogElementId === 7)?.quantity).toBe(3);
+
+    loseTransferResponse = false;
+    await act(async () => root.unmount());
+    const pending = readGuestCart();
+    const legacyItems = pending.items.map(({ productId, quantity, lineId }) => ({ productId, quantity, lineId }));
+    window.localStorage.setItem(guestCartKey, JSON.stringify({ items: legacyItems, transfer: pending.transfer }));
+    root = createRoot(container);
+    await mount(<StorefrontCart />);
+    await openGuest(2);
+    await waitFor(() => expect(buttons("Повторить перенос")[0]).toBeEnabled());
+    expect(buttons("Очистить гостевую корзину")[0]).toBeDisabled();
+    await click(buttons("Повторить перенос")[0]);
+    await waitFor(() => expect(text()).toContain("Часть товаров перенесена."));
+    const calls = requests.filter(({ path }) => path === "/cart/transfer");
+    expect(calls).toHaveLength(2);
+    expect(calls[0].body).not.toHaveProperty("ownerId");
+    expect(calls[1].body).toEqual(calls[0].body);
+    expect(items.find(({ catalogElementId }) => catalogElementId === 7)?.quantity).toBe(3);
+    expect(readGuestCart()).toEqual({ items: [expect.objectContaining({
+      productId: 404, quantity: 1, lineId: "guest-404", sort: 1,
+    })] });
+
+    await click(buttons("Объединить корзины")[0]);
+    await waitFor(() => expect(text()).toContain("Товары остались в гостевой корзине."));
+    expect(requests.filter(({ path }) => path === "/cart/transfer")[2].body)
+      .toMatchObject({ items: [{ productId: 404, quantity: 1 }] });
+  });
+
+  it("requires confirmation to replace the account cart and clears guest items after success", async () => {
+    // Ant Design measures scrollbar pseudo-element styles, which jsdom does not implement.
+    const getComputedStyle = window.getComputedStyle.bind(window);
+    vi.stubGlobal("getComputedStyle", (element: Element) => getComputedStyle(element));
+    window.localStorage.setItem(guestCartKey, JSON.stringify({ items: [{ productId: 7, quantity: 1, lineId: "guest-7" }] }));
+    await mount(<StorefrontCart />);
+    await openGuest(1);
+    const replace = () => buttons("Заменить текущую корзину").find((button) => container.contains(button))!;
+    const dialog = () => document.querySelector('[role="dialog"]');
+    const dialogButton = (label: string) => buttons(label).find((button) => dialog()?.contains(button))!;
+    const transferRequests = () => requests.filter(({ path }) => path === "/cart/transfer");
+    await waitFor(() => expect(replace()).toBeEnabled());
+
+    await click(replace());
+    await waitFor(() => {
+      expect(dialog()).toHaveAccessibleName("Вы уверены, что хотите заменить текущую корзину?");
+      expect(dialog()).toHaveTextContent("Текущая корзина будет полностью очищена и заменена товарами из гостевой корзины.");
+    });
+    expect(transferRequests()).toEqual([]);
+    await click(dialogButton("Отмена"));
+    await waitFor(() => expect(dialog()).toBeNull());
+    expect(transferRequests()).toEqual([]);
+
+    await click(replace());
+    await waitFor(() => expect(dialogButton("Заменить текущую корзину")).toBeEnabled());
+    await click(dialogButton("Заменить текущую корзину"));
+
+    await waitFor(() => expect(text()).toContain("Товары перенесены в корзину аккаунта."));
+    expect(section("Гостевая корзина (1)")).toBeUndefined();
+    expect(section("Текущая корзина (1)")).toBeUndefined();
+    expect(transferRequests()).toEqual([expect.objectContaining({ body: expect.objectContaining({ mode: "replace" }) })]);
+    expect(items).toEqual([expect.objectContaining({ catalogElementId: 7, quantity: 1 })]);
+    expect(window.localStorage.getItem(guestCartKey)).toBeNull();
   });
 
   it("shows the saved quantity and synchronizes edits from the product, panel and full cart", async () => {

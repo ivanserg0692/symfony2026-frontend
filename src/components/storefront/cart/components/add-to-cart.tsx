@@ -7,9 +7,9 @@ import Link from "next/link";
 import { useLocale } from "@/hooks/use-locale";
 import { getLocalizedPath } from "@/lib/i18n";
 import { loginWithReturn } from "@/lib/login-return";
-import { useCartSession } from "./cart-provider";
+import { useCartSession } from "../cart-provider";
 import { CartQuantity } from "./cart-quantity";
-import { useCartActions } from "./use-cart";
+import { useCartActions } from "../hooks/use-cart";
 
 type AddToCartProps = { id: number; name: string; stock: number };
 
@@ -19,7 +19,7 @@ export function AddToCart({ id, name, stock }: AddToCartProps) {
   const { ownerId, checkingIdentity, cart } = useCartSession();
   const login = loginWithReturn(locale, getLocalizedPath(locale, `/product/${id}`));
 
-  if (checkingIdentity || !ownerId || cart.error?.statusCode === 401) {
+  if (checkingIdentity || cart.error?.statusCode === 401) {
     return (
       <div className="storefront-add">
         <Button type="primary" icon={<ShoppingCartOutlined />}
@@ -38,7 +38,7 @@ function AddForUser({ id, name, stock, login }: AddToCartProps & { login: string
   const translate = useTranslate();
   const { cart } = useCartSession();
   const actions = useCartActions();
-  const item = cart.data?.data.find(({ catalogElementId }) => catalogElementId === id);
+  const item = cart.items.find(({ catalogElementId }) => catalogElementId === id);
 
   return (
     <div className="storefront-add">

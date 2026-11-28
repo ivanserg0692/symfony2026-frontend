@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useLocale } from "@/hooks/use-locale";
 import { getLocalizedPath } from "@/lib/i18n";
 import type { CatalogElement } from "@/types/catalog";
-import { AddToCart } from "../cart/add-to-cart";
+import { AddToCart } from "../cart/components/add-to-cart";
 import { CatalogPicture, PictureAttribution } from "../catalog-picture";
 import { effectiveCatalogPrice, formatCatalogAmount } from "./price";
 
