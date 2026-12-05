@@ -20,6 +20,7 @@ const createCsrfResponse = (tokenId: string, token: string) =>
 
 describe("ApiClient", () => {
   afterEach(() => {
+    vi.unstubAllEnvs();
     vi.unstubAllGlobals();
   });
 
@@ -35,6 +36,45 @@ describe("ApiClient", () => {
     expect(url.searchParams.get("active")).toBe("false");
     expect(url.searchParams.get("priceFrom")).toBe("0");
     expect(Array.from(url.searchParams.keys())).toHaveLength(6);
+  });
+
+  it("sends browser development cart requests directly to the API Gateway", async () => {
+    vi.stubEnv("NODE_ENV", "development");
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({ items: [] }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const client = new ApiClient("http://localhost:8001/api/v1");
+    await expect(client.fetch("/cart")).resolves.toEqual({ items: [] });
+
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+      "http://localhost:8001/api/v1/cart",
+      expect.objectContaining({ credentials: "include" }),
+    );
+  });
+
+  it.each([
+    { enabled: undefined, method: undefined, cache: undefined, expected: "no-store" },
+    { enabled: "false", method: "HEAD", cache: undefined, expected: "no-store" },
+    { enabled: "true", method: "GET", cache: undefined, expected: undefined },
+    { enabled: "false", method: "POST", cache: undefined, expected: "no-store" },
+    { enabled: "true", method: "POST", cache: undefined, expected: undefined },
+    { enabled: "true", method: "GET", cache: "no-store", expected: "no-store" },
+    { enabled: "false", method: "GET", cache: "reload", expected: "no-store" },
+    { enabled: undefined, method: "GET", cache: "force-cache", expected: "no-store" },
+    { enabled: "true", method: "GET", cache: "reload", expected: "reload" },
+  ] as const)("uses $expected with env=$enabled, method=$method and cache=$cache", async ({
+    enabled, method, cache, expected,
+  }) => {
+    vi.stubEnv("NEXT_PUBLIC_API_HTTP_CACHE_ENABLED", enabled);
+    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await new ApiClient("http://localhost/api/v1").fetch("/resource", { method, cache });
+
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+      "http://localhost/api/v1/resource",
+      expect.objectContaining({ cache: expected }),
+    );
   });
 
   it.each([204, 200])("handles an empty HTTP %s response", async (status) => {

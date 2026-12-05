@@ -81,12 +81,12 @@ export const getPaginatedList = async <TData extends BaseRecord = BaseRecord>(
   return { data: response.items, total: total ?? response.items.length };
 };
 
-export const sharedMethods = {
+export const createSharedMethods = (requestOptions: Pick<RequestInit, "cache"> = {}) => ({
   getOne: async <TData extends BaseRecord = BaseRecord>({
     resource,
     id,
   }: GetOneParams) => {
-    const data = await apiFetch<TData>(`/${resource}/${id}`);
+    const data = await apiFetch<TData>(`/${resource}/${id}`, requestOptions);
 
     return { data };
   },
@@ -98,6 +98,7 @@ export const sharedMethods = {
     variables,
   }: CreateParams<TVariables>) => {
     const data = await apiFetch<TData>(`/${resource}`, {
+      ...requestOptions,
       method: "POST",
       csrf: true,
       body: JSON.stringify(variables),
@@ -114,6 +115,7 @@ export const sharedMethods = {
     variables,
   }: UpdateParams<TVariables>) => {
     const data = await apiFetch<TData>(`/${resource}/${id}`, {
+      ...requestOptions,
       method: "PATCH",
       csrf: true,
       body: JSON.stringify(variables),
@@ -129,6 +131,7 @@ export const sharedMethods = {
     id,
   }: DeleteOneParams<TVariables>) => {
     const data = await apiFetch<TData>(`/${resource}/${id}`, {
+      ...requestOptions,
       method: "DELETE",
       csrf: true,
     });
@@ -143,6 +146,7 @@ export const sharedMethods = {
     TPayload = unknown,
   >({ url, method, query, payload, headers }: CustomParams<TQuery, TPayload>) => {
     const data = await apiFetch<TData>(buildApiUrl(url, query as ApiQuery), {
+      ...requestOptions,
       method: method.toUpperCase(),
       headers,
       csrf: !["get", "head", "options"].includes(method),
@@ -153,4 +157,6 @@ export const sharedMethods = {
     return { data };
   },
   getApiUrl: () => API_URL,
-} satisfies Omit<DataProvider, "getList">;
+} satisfies Omit<DataProvider, "getList">);
+
+export const sharedMethods = createSharedMethods();
