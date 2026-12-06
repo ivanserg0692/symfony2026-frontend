@@ -20,10 +20,15 @@ export const PictureAttribution = ({ picture }: { picture: Picture | null }) => 
   );
 };
 
-export const CatalogPicture = ({ picture, name, full = false }: { picture: Picture | null; name: string; full?: boolean }) => {
+export const CatalogPicture = ({ picture, name, full = false, imageUrl }: {
+  picture: Picture | null;
+  name: string;
+  full?: boolean;
+  imageUrl?: string;
+}) => {
   const translate = useTranslate();
   const [failedUrl, setFailedUrl] = useState<string>();
-  const source = full ? picture?.fullUrl : picture?.cardUrl;
+  const source = imageUrl ?? (full ? picture?.fullUrl : picture?.cardUrl);
 
   return (
     <figure className="storefront-picture">

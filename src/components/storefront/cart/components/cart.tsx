@@ -2,17 +2,16 @@
 
 import { ShoppingCartOutlined } from "@ant-design/icons";
 import { useTranslate } from "@refinedev/core";
-import { Alert, Button, Card, Collapse, InputNumber, Popconfirm, Result, Skeleton } from "antd";
+import { Alert, Button, Card, Collapse, Popconfirm, Result, Skeleton } from "antd";
 import Link from "next/link";
-import { useState } from "react";
 import { useLocale } from "@/hooks/use-locale";
 import { getLocalizedPath } from "@/lib/i18n";
 import { loginWithReturn } from "@/lib/login-return";
 import type { CartItem } from "@/types/cart";
-import type { CatalogElementDetail } from "@/types/catalog";
-import { CatalogPicture, PictureAttribution } from "../../catalog-picture";
-import { effectiveCatalogPrice, formatCatalogAmount } from "../../catalog/price";
+import { formatCatalogAmount } from "../../catalog/price";
+import { cartEstimate } from "../cart-estimate";
 import { useCartSession } from "../cart-provider";
+import { CartItems, useCartQuantityDrafts } from "./cart-items";
 import { CartTransfer, CartTransferStatus } from "./cart-transfer";
 import { useCartActions, useCartProducts } from "../hooks/use-cart";
 
@@ -48,6 +47,7 @@ function CartContents({ login }: { login: string }) {
   const guestItems = guestCart.items;
   const actions = useCartActions();
   const items = cart.items;
+  const drafts = useCartQuantityDrafts(items);
   const details = useCartProducts(items);
   const products = details.data?.data.products ?? {};
   const estimate = cartEstimate(items, products);
@@ -73,16 +73,7 @@ function CartContents({ login }: { login: string }) {
           action={<Button loading={details.isFetching} onClick={() => void details.refetch()}>{translate("storefront.retry")}</Button>} />
       )}
       <div className="storefront-cart">
-        <ul className="storefront-cart__items">
-          {items.map((item) => (
-            <CartRow key={item.id} item={item} product={products[item.catalogElementId]}
-              loading={details.isPending} actions={{
-                busy: actions.busy,
-                update: (quantity) => actions.update(item.id, quantity),
-                remove: () => void actions.remove(item.id),
-              }} />
-          ))}
-        </ul>
+        <CartItems items={items} products={products} loading={details.isPending} actions={actions} drafts={drafts} />
         <aside aria-labelledby="cart-total">
           <Card>
             <h2 id="cart-total">{translate("cart.estimate")}</h2>
@@ -101,7 +92,12 @@ function CartContents({ login }: { login: string }) {
               </>
             )}
             <p className="storefront-cart__note">{translate("cart.estimateNote")}</p>
-            <Link href={catalogPath}>{translate("storefront.toCatalog")}</Link>
+            <div className="storefront-cart__summary-actions">
+              <Button type="primary" href={getLocalizedPath(locale, "/checkout")}>
+                {translate("checkout.open")}
+              </Button>
+              <Link href={catalogPath}>{translate("storefront.toCatalog")}</Link>
+            </div>
           </Card>
         </aside>
       </div>
@@ -144,6 +140,7 @@ function GuestCartItems({ items }: { items: CartItem[] }) {
   const translate = useTranslate();
   const { transfer } = useCartSession();
   const actions = useCartActions("guest");
+  const drafts = useCartQuantityDrafts(items);
   const details = useCartProducts(items);
   const products = details.data?.data.products ?? {};
 
@@ -154,16 +151,8 @@ function GuestCartItems({ items }: { items: CartItem[] }) {
         <Alert type="warning" showIcon message={translate("cart.productLookupError")}
           action={<Button loading={details.isFetching} onClick={() => void details.refetch()}>{translate("storefront.retry")}</Button>} />
       )}
-      <ul className="storefront-cart__items">
-        {items.map((item) => (
-          <CartRow key={item.id} item={item} product={products[item.catalogElementId]}
-            loading={details.isPending} quantityIdPrefix="guest-cart-quantity" actions={{
-              busy: actions.busy,
-              update: (quantity) => actions.update(item.id, quantity),
-              remove: () => void actions.remove(item.id),
-            }} />
-        ))}
-      </ul>
+      <CartItems items={items} products={products} loading={details.isPending} actions={actions} drafts={drafts}
+        quantityIdPrefix="guest-cart-quantity" />
       <ClearCartButton guest clear={actions.clear} disabled={actions.busy || !!transfer.pendingMode} />
     </div>
   );
@@ -185,80 +174,4 @@ function ClearCartButton({ clear, disabled, guest = false }: {
       </Popconfirm>
     </div>
   );
-}
-
-function CartRow({ item, product, loading, actions, quantityIdPrefix = "cart-quantity" }: {
-  item: CartItem;
-  product?: CatalogElementDetail;
-  loading: boolean;
-  quantityIdPrefix?: string;
-  actions: {
-    busy: boolean;
-    update: (quantity: number) => Promise<boolean>;
-    remove: () => void;
-  };
-}) {
-  const translate = useTranslate();
-  const locale = useLocale();
-  const [draft, setDraft] = useState<number | null>();
-  const quantity = draft === undefined ? item.quantity : draft;
-  const quantityId = `${quantityIdPrefix}-${item.id}`;
-  const active = product?.active === true;
-  const name = product?.name || translate("cart.productNumber", { id: item.catalogElementId });
-  const price = active ? effectiveCatalogPrice(product.productPrices) : null;
-  const canSave = quantity !== null && Number.isSafeInteger(quantity) && quantity > 0 && quantity !== item.quantity;
-  const availability = !active ? "cart.unavailable" : product.totalStock < item.quantity ? "cart.insufficientStock" : undefined;
-
-  return (
-    <li className="storefront-cart__item">
-      <div className="storefront-cart__photo">
-        <CatalogPicture picture={product?.picture ?? null} name={name} />
-      </div>
-      <div className="storefront-cart__product">
-        <h3>{active ? <Link href={getLocalizedPath(locale, `/product/${product.id}`)}>{name}</Link> : name}</h3>
-        {!loading && price && <p>{formatCatalogAmount(locale, price.amount, price.currency)}</p>}
-        {!loading && (availability || !price) && <p className="storefront-cart__note">{translate(availability ?? "shop.priceUnavailable")}</p>}
-        <PictureAttribution picture={product?.picture ?? null} />
-      </div>
-      <form className="storefront-cart__quantity" onSubmit={async (event) => {
-        event.preventDefault();
-        if (!canSave || actions.busy) return;
-        await actions.update(quantity);
-        setDraft(undefined);
-      }}>
-        <label htmlFor={quantityId}>{translate("cart.quantity")}</label>
-        <div className="storefront-cart__controls">
-          <InputNumber id={quantityId} min={1} precision={0} value={quantity}
-            disabled={actions.busy || loading || !active || product.totalStock <= 0} onChange={setDraft} />
-          <Button htmlType="submit" disabled={actions.busy || !active || product.totalStock <= 0 || !canSave}>{translate("cart.save")}</Button>
-        </div>
-      </form>
-      <Button className="storefront-cart__remove" danger type="text" disabled={actions.busy} onClick={actions.remove}>{translate("cart.remove")}</Button>
-    </li>
-  );
-}
-
-function cartEstimate(items: CartItem[], products: Record<number, CatalogElementDetail>) {
-  const amounts = new Map<string, number>();
-  const overflow = new Set<string>();
-  let incomplete = false;
-
-  for (const item of items) {
-    const product = products[item.catalogElementId];
-    const price = product?.active && product.totalStock >= item.quantity
-      ? effectiveCatalogPrice(product.productPrices)
-      : null;
-    if (!price) {
-      incomplete = true;
-      continue;
-    }
-    const total = (amounts.get(price.currency) ?? 0) + price.amount * item.quantity;
-    if (!Number.isSafeInteger(total)) {
-      incomplete = true;
-      overflow.add(price.currency);
-    }
-    amounts.set(price.currency, total);
-  }
-  overflow.forEach((currency) => amounts.delete(currency));
-  return { amounts, incomplete };
 }

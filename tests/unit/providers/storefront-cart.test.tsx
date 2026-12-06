@@ -8,7 +8,9 @@ import { StorefrontCart } from "@/components/storefront/cart/components/cart";
 import { CartMenu } from "@/components/storefront/cart/components/cart-menu";
 import { CartProvider } from "@/components/storefront/cart/cart-provider";
 import { guestCartKey, readGuestCart } from "@/components/storefront/cart/guest-cart-storage";
+import { StorefrontCheckout } from "@/components/storefront/checkout/checkout";
 import { ProductCard } from "@/components/storefront/catalog/product-card";
+import { API_URL } from "@/lib/api-client";
 import { safeLoginReturn } from "@/lib/login-return";
 import { authProviderClient } from "@/providers/auth-provider/auth-provider.client";
 import { dataProviders } from "@/providers/data-provider";
@@ -66,6 +68,7 @@ describe("storefront cart", () => {
   let catalogStock: number;
   let loseTransferResponse: boolean;
   let completedTransfers: Map<string, CartTransferResult>;
+  let sendOrder: () => Response;
   let waitForCartResponse: Promise<void> | undefined;
   let requests: { path: string; method: string; body: unknown }[];
 
@@ -85,6 +88,10 @@ describe("storefront cart", () => {
     itemUpdateStatus = addStatus = cartStatus = 200;
     requests = [];
     waitForCartResponse = undefined;
+    sendOrder = () => {
+      items = [];
+      return json({ id: 81, status: "pending", items: [] }, 201);
+    };
     vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
       const path = new URL(url).pathname.replace("/api/v1", "");
       const method = init.method ?? "GET";
@@ -95,8 +102,9 @@ describe("storefront cart", () => {
       if (path === "/auth/csrf") return json({ token: "csrf", token_id: "api_mutation", header_name: "X-CSRF-TOKEN" });
       if (path === "/auth/refresh") return json({}, 401);
       if (path === "/auth/logout") return new Response(null, { status: 204 });
-      if (path === "/catalog/elements/7") return json({
-        id: 7, name: "Клавиатура", active: true, totalStock: catalogStock, picture: null,
+      const productId = Number(path.match(/^\/catalog\/elements\/(\d+)$/)?.[1]);
+      if (productId >= 7 && productId <= 17) return json({
+        id: productId, name: productId === 7 ? "Клавиатура" : "Товар " + productId, active: true, totalStock: catalogStock, picture: null,
         productPrices: [{ price: 12345, currency: "RUB", active: true, validFrom: null,
           validTo: null, priceType: { active: true, code: "BASE" } }],
       });
@@ -105,6 +113,18 @@ describe("storefront cart", () => {
         if (waitForCartResponse) await waitForCartResponse;
         return cartStatus === 200 ? json({ id: ownerId, items }) : json({}, cartStatus);
       }
+      if (path === "/orders" && method === "POST") return sendOrder();
+      if (path === "/orders/81" && method === "GET") return json({
+        id: 81, status: "pending", items: Array.from({ length: 11 }, (_, index) => ({
+          id: index + 1,
+          quantity: index === 0 ? 2 : 1,
+          finalUnitPrice: index === 0 ? "99.90" : "10.00",
+          productSnapshot: { product: {
+            name: index === 0 ? "Клавиатура из снимка" : "Позиция заказа " + (index + 1),
+            pictureKey: index === 0 ? "products/keyboard/main.webp" : null,
+          } },
+        })),
+      });
       if (path === "/cart/transfer" && method === "POST") {
         const previous = completedTransfers.get(body.operationId);
         if (previous) return json(previous);
@@ -203,6 +223,177 @@ describe("storefront cart", () => {
   const change = (input: HTMLInputElement, value: string) => act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
     input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
+  it("links a guest cart to checkout and returns the guest to the cart after sign-in", async () => {
+    ownerId = null;
+    window.localStorage.setItem(guestCartKey, JSON.stringify({
+      items: [{ productId: 7, quantity: 1, lineId: "guest-7" }],
+    }));
+    await mount(<StorefrontCart />);
+    await waitFor(() => expect(links()).toContain("/ru/checkout"));
+
+    await mount(<StorefrontCheckout />);
+    await waitFor(() => expect(text()).toContain("Войдите, чтобы оформить заказ"));
+    expect(links()).toContain("/ru/login?to=%2Fru%2Fcart");
+    expect(buttons("Создать заказ")).toHaveLength(0);
+    expect(cartReads()).toHaveLength(0);
+  });
+
+  it("shows an empty account cart on direct checkout", async () => {
+    items = [];
+    await mount(<StorefrontCheckout />);
+    await waitFor(() => expect(text()).toContain("Корзина пуста"));
+    expect(links()).toContain("/ru/catalog");
+    expect(buttons("Создать заказ")).toHaveLength(0);
+  });
+
+  it.each([StorefrontCart, StorefrontCheckout])("paginates the shared item list and keeps the full estimate", async (Page) => {
+    items = Array.from({ length: 11 }, (_, index) => position(21 + index, 7 + index, 1));
+    await mount(<Page />);
+    const rows = () => container.querySelectorAll(".storefront-cart__item");
+    const estimate = () => container.querySelector(".storefront-cart__totals");
+    const pagination = () => container.querySelector<HTMLElement>('nav[aria-label="Страницы списка товаров"]');
+
+    await waitFor(() => expect(estimate()).toHaveTextContent(/1\s?357,95/));
+    expect(rows()).toHaveLength(10);
+    await click(pagination()!.querySelector<HTMLElement>('[title="2"]')!);
+    expect(rows()).toHaveLength(1);
+    expect(rows()[0]).toHaveTextContent("Товар 17");
+    expect(estimate()).toHaveTextContent(/1\s?357,95/);
+
+    await click(buttons("Удалить")[0]);
+    await waitFor(() => expect(estimate()).toHaveTextContent(/1\s?234,50/));
+    expect(rows()).toHaveLength(10);
+    expect(pagination()).toBeNull();
+  });
+
+  it("blocks order creation for unsaved quantities on other pages and recalculates after saving", async () => {
+    items = Array.from({ length: 11 }, (_, index) => position(21 + index, 7 + index, 1));
+    await mount(<StorefrontCheckout />);
+    const submit = () => buttons("Создать заказ")[0];
+    const input = () => container.querySelector<HTMLInputElement>("#cart-quantity-21")!;
+    const goToPage = (page: number) => click(container.querySelector<HTMLElement>(
+      `.ant-pagination-item[title="${page}"]`,
+    )!);
+    const estimate = () => container.querySelector(".storefront-cart__totals");
+
+    await waitFor(() => expect(submit()).toBeEnabled());
+    await change(input(), "3");
+    await goToPage(2);
+    expect(input()).toBeNull();
+    expect(submit()).toBeDisabled();
+    expect(text()).toContain("Сохраните изменения количества");
+    expect(estimate()).toHaveTextContent(/1\s?357,95/);
+    await click(submit());
+    expect(requests.some(({ path, method }) => path === "/orders" && method === "POST")).toBe(false);
+
+    await goToPage(1);
+    expect(input()).toHaveValue("3");
+    itemUpdateStatus = 409;
+    await click(buttons("Сохранить")[0]);
+    await waitFor(() => expect(text()).toContain("Недостаточно товара в наличии."));
+    expect(input()).toHaveValue("3");
+    expect(submit()).toBeDisabled();
+    expect(estimate()).toHaveTextContent(/1\s?357,95/);
+
+    itemUpdateStatus = 200;
+    let resolveRefresh!: () => void;
+    waitForCartResponse = new Promise((resolve) => { resolveRefresh = resolve; });
+    await click(buttons("Сохранить")[0]);
+    await waitFor(() => expect(cartReads()).toHaveLength(2));
+    expect(submit()).toBeDisabled();
+    resolveRefresh();
+    await waitFor(() => expect(submit()).toBeEnabled());
+    expect(estimate()).toHaveTextContent(/1\s?604,85/);
+    expect(input()).toHaveValue("3");
+  });
+
+  it("shows the empty Checkout state after removing its last item", async () => {
+    items = [position(21, 7, 2)];
+    await mount(<StorefrontCheckout />);
+    await waitFor(() => expect(buttons("Создать заказ")[0]).toBeEnabled());
+    await click(buttons("Удалить")[0]);
+    await waitFor(() => expect(text()).toContain("Корзина пуста"));
+    expect(buttons("Создать заказ")).toHaveLength(0);
+  });
+
+  it("creates one order without a payload and refreshes the account cart", async () => {
+    items = [position(21, 7, 2)];
+    await mount(<><CartMenu /><StorefrontCheckout /></>);
+    await waitFor(() => expect(buttons("Создать заказ")[0]).toBeEnabled());
+    expect(container.querySelector("#cart-quantity-21")).toHaveValue("2");
+
+    await act(async () => {
+      const submit = buttons("Создать заказ")[0];
+      submit.click();
+      submit.click();
+    });
+
+    await waitFor(() => {
+      expect(text()).toContain("Заказ №81 создан");
+      expect(text()).toContain("Клавиатура из снимка");
+      expect(cartTrigger()).toHaveAttribute("aria-label", "Корзина");
+    });
+    const list = container.querySelector(".storefront-cart__items")!;
+    expect(list.children).toHaveLength(10);
+    expect(list.firstElementChild).toHaveTextContent("99,90");
+    expect(list.firstElementChild).toHaveTextContent("Кол-во: 2");
+    const picture = list.firstElementChild!.querySelector("img")!;
+    expect(picture).toHaveAttribute("src", API_URL.replace(/\/+$/, "") + "/catalog/media/products/keyboard/main.webp");
+    expect(picture).toHaveAttribute("alt", "Клавиатура из снимка");
+    expect(list.children[1].querySelector(".storefront-picture__image > [role='img']")).toBeInTheDocument();
+
+    await act(async () => { picture.dispatchEvent(new Event("error")); });
+    expect(list.firstElementChild!.querySelector("img")).toBeNull();
+    expect(list.firstElementChild!.querySelector(".storefront-picture__image > [role='img']")).toBeInTheDocument();
+    expect(list.querySelector("input, button")).toBeNull();
+
+    await click(container.querySelector<HTMLElement>('.ant-pagination-item[title="2"]')!);
+    expect(list.children).toHaveLength(1);
+    expect(list.firstElementChild).toHaveTextContent("Позиция заказа 11");
+    expect(list.querySelector("input, button")).toBeNull();
+
+    expect(requests.filter(({ path, method }) => path === "/orders" && method === "POST"))
+      .toEqual([{ path: "/orders", method: "POST", body: null }]);
+    const orderRequest = vi.mocked(fetch).mock.calls.find(([url]) => String(url).endsWith("/orders"));
+    expect(orderRequest?.[1]?.body).toBeUndefined();
+    expect(requests.some(({ method }) => method === "DELETE")).toBe(false);
+  });
+
+  it("keeps an unconfirmed checkout from posting again after checking the cart", async () => {
+    items = [position(21, 7, 2)];
+    sendOrder = () => { throw new TypeError("Connection closed"); };
+    await mount(<StorefrontCheckout />);
+    await waitFor(() => expect(buttons("Создать заказ")[0]).toBeEnabled());
+
+    await click(buttons("Создать заказ")[0]);
+    await waitFor(() => expect(text()).toContain("Не удалось подтвердить создание заказа"));
+    const readsBeforeCheck = cartReads().length;
+    await click(buttons("Проверить корзину")[0]);
+    await waitFor(() => expect(cartReads()).toHaveLength(readsBeforeCheck + 1));
+
+    expect(text()).not.toContain("Заказ №81 создан");
+    expect(buttons("Создать заказ")[0]).toBeDisabled();
+    expect(requests.filter(({ path, method }) => path === "/orders" && method === "POST")).toHaveLength(1);
+  });
+
+  it("refreshes the cart and availability after checkout is rejected for a conflict", async () => {
+    items = [position(21, 7, 2)];
+    sendOrder = () => {
+      catalogStock = 1;
+      return json({}, 409);
+    };
+    await mount(<StorefrontCheckout />);
+    await waitFor(() => expect(buttons("Создать заказ")[0]).toBeEnabled());
+
+    await click(buttons("Создать заказ")[0]);
+    await waitFor(() => {
+      expect(text()).toContain("проверьте обновлённый состав");
+      expect(text()).toContain("не хватает остатка");
+      expect(buttons("Создать заказ")[0]).toBeDisabled();
+    });
+    expect(cartReads()).toHaveLength(2);
   });
 
   it("checks guest stock, persists the cart across remounts and removes guest items locally", async () => {

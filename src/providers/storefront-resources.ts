@@ -19,4 +19,10 @@ export const cartItems = {
   meta: { dataProviderName: "cart" },
 } satisfies ResourceProps;
 
-export const storefrontResources = [catalogElements, catalogSections, cartItems];
+export const orders = {
+  name: "orders",
+  create: "/:locale/checkout",
+  meta: { dataProviderName: "orders" },
+} satisfies ResourceProps;
+
+export const storefrontResources = [catalogElements, catalogSections, cartItems, orders];
