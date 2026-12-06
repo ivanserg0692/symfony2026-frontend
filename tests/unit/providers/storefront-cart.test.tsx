@@ -1,4 +1,4 @@
-import { act, type ReactNode } from "react";
+import { act, useSyncExternalStore, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { Refine, useInvalidateAuthStore } from "@refinedev/core";
 import type { PropsWithChildren } from "react";
@@ -23,7 +23,13 @@ import { json } from "./api-mock";
 
 vi.mock("next/navigation", () => ({
   useParams: () => ({ locale: "ru" }),
+  useSearchParams: () => new URLSearchParams(useSyncExternalStore(subscribeToUrl, () => window.location.search)),
 }));
+
+function subscribeToUrl(onChange: () => void) {
+  window.addEventListener("popstate", onChange);
+  return () => window.removeEventListener("popstate", onChange);
+}
 
 const position = (id: number, catalogElementId: number, quantity: number): CartItem =>
   ({ id, catalogElementId, quantity, sort: id, createdAt: "", updatedAt: "" });
@@ -74,6 +80,14 @@ describe("storefront cart", () => {
 
   beforeEach(() => {
     window.history.replaceState({}, "", "/ru/cart");
+    // Next.js notifies useSearchParams when either history method is called.
+    for (const method of ["pushState", "replaceState"] as const) {
+      const update = window.history[method].bind(window.history);
+      vi.spyOn(window.history, method).mockImplementation((...args: Parameters<History["pushState"]>) => {
+        update(...args);
+        window.dispatchEvent(new PopStateEvent("popstate"));
+      });
+    }
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     container = document.createElement("div");
     document.body.append(container);
@@ -182,6 +196,7 @@ describe("storefront cart", () => {
   afterEach(async () => {
     await act(async () => root.unmount());
     container.remove();
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
 
@@ -248,8 +263,12 @@ describe("storefront cart", () => {
     expect(buttons("Создать заказ")).toHaveLength(0);
   });
 
-  it.each([StorefrontCart, StorefrontCheckout])("paginates the shared item list and keeps the full estimate", async (Page) => {
+  it.each([
+    { Page: StorefrontCart, path: "/ru/cart", pageParam: "cartPage" },
+    { Page: StorefrontCheckout, path: "/ru/checkout", pageParam: "checkoutPage" },
+  ])("paginates $path and keeps the full estimate", async ({ Page, path, pageParam }) => {
     items = Array.from({ length: 11 }, (_, index) => position(21 + index, 7 + index, 1));
+    window.history.replaceState(null, "", `${path}?${pageParam}=invalid&view=summary#total`);
     await mount(<Page />);
     const rows = () => container.querySelectorAll(".storefront-cart__item");
     const estimate = () => container.querySelector(".storefront-cart__totals");
@@ -257,15 +276,48 @@ describe("storefront cart", () => {
 
     await waitFor(() => expect(estimate()).toHaveTextContent(/1\s?357,95/));
     expect(rows()).toHaveLength(10);
+    expect(window.location.search).toBe("?view=summary");
     await click(pagination()!.querySelector<HTMLElement>('[title="2"]')!);
     expect(rows()).toHaveLength(1);
     expect(rows()[0]).toHaveTextContent("Товар 17");
     expect(estimate()).toHaveTextContent(/1\s?357,95/);
+    expect(window.location.search).toBe(`?view=summary&${pageParam}=2`);
 
     await click(buttons("Удалить")[0]);
     await waitFor(() => expect(estimate()).toHaveTextContent(/1\s?234,50/));
     expect(rows()).toHaveLength(10);
     expect(pagination()).toBeNull();
+    expect(window.location.search).toBe("?view=summary");
+    expect(window.location.hash).toBe("#total");
+  });
+
+  it("restores independent account and guest pages from the URL and browser history", async () => {
+    items = Array.from({ length: 11 }, (_, index) => position(21 + index, 7 + index, 1));
+    window.localStorage.setItem(guestCartKey, JSON.stringify({
+      items: items.map(({ catalogElementId }) => ({ productId: catalogElementId, quantity: 1, lineId: `guest-${catalogElementId}` })),
+    }));
+    window.history.replaceState(null, "", "/ru/cart?cartPage=2&view=summary#total");
+    await mount(<StorefrontCart />);
+    await openGuest(11);
+    const lists = () => Array.from(container.querySelectorAll(".storefront-cart__items"));
+    const pagination = () => Array.from(container.querySelectorAll('nav[aria-label="Страницы списка товаров"]'));
+    const pages = () => lists().map((list) => list.children.length);
+
+    expect(pages()).toEqual([10, 1]);
+    await click(pagination()[0].querySelector<HTMLElement>('[title="2"]')!);
+    expect(pages()).toEqual([1, 1]);
+    expect(window.location.search).toBe("?cartPage=2&view=summary&guestCartPage=2");
+    await click(pagination()[1].querySelector<HTMLElement>('[title="1"]')!);
+    expect(pages()).toEqual([1, 10]);
+    expect(window.location.search).toBe("?view=summary&guestCartPage=2");
+    expect(window.location.hash).toBe("#total");
+
+    await act(async () => window.history.back());
+    await waitFor(() => expect(pages()).toEqual([1, 1]));
+    await act(async () => window.history.back());
+    await waitFor(() => expect(pages()).toEqual([10, 1]));
+    await act(async () => window.history.forward());
+    await waitFor(() => expect(pages()).toEqual([1, 1]));
   });
 
   it("blocks order creation for unsaved quantities on other pages and recalculates after saving", async () => {
@@ -353,6 +405,7 @@ describe("storefront cart", () => {
     expect(list.children).toHaveLength(1);
     expect(list.firstElementChild).toHaveTextContent("Позиция заказа 11");
     expect(list.querySelector("input, button")).toBeNull();
+    expect(window.location.search).toBe("?orderItemsPage=2");
 
     expect(requests.filter(({ path, method }) => path === "/orders" && method === "POST"))
       .toEqual([{ path: "/orders", method: "POST", body: null }]);

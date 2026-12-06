@@ -7,13 +7,18 @@ import Link from "next/link";
 import { useLocale } from "@/hooks/use-locale";
 import { getLocalizedPath } from "@/lib/i18n";
 import { loginWithReturn } from "@/lib/login-return";
-import type { CartItem } from "@/types/cart";
 import { formatCatalogAmount } from "../../catalog/price";
 import { cartEstimate } from "../cart-estimate";
 import { useCartSession } from "../cart-provider";
+import type { CartState } from "../contracts";
 import { CartItems, useCartQuantityDrafts } from "./cart-items";
 import { CartTransfer, CartTransferStatus } from "./cart-transfer";
 import { useCartActions, useCartProducts } from "../hooks/use-cart";
+
+const cartPageParams = {
+  account: "cartPage",
+  guest: "guestCartPage",
+} satisfies Record<CartState["kind"], string>;
 
 export function StorefrontCart() {
   const translate = useTranslate();
@@ -73,7 +78,8 @@ function CartContents({ login }: { login: string }) {
           action={<Button loading={details.isFetching} onClick={() => void details.refetch()}>{translate("storefront.retry")}</Button>} />
       )}
       <div className="storefront-cart">
-        <CartItems items={items} products={products} loading={details.isPending} actions={actions} drafts={drafts} />
+        <CartItems pageParam={cartPageParams[cart.kind]}
+          items={items} products={products} loading={details.isPending} actions={actions} drafts={drafts} />
         <aside aria-labelledby="cart-total">
           <Card>
             <h2 id="cart-total">{translate("cart.estimate")}</h2>
@@ -115,7 +121,7 @@ function CartContents({ login }: { login: string }) {
             label: translate("cart.guestSection", { count: guestItems.length }),
             children: (
               <>
-                <GuestCartItems items={guestItems} />
+                <GuestCartItems cart={guestCart} />
                 <CartTransfer />
               </>
             ),
@@ -136,10 +142,11 @@ function CartContents({ login }: { login: string }) {
   );
 }
 
-function GuestCartItems({ items }: { items: CartItem[] }) {
+function GuestCartItems({ cart }: { cart: CartState }) {
   const translate = useTranslate();
   const { transfer } = useCartSession();
   const actions = useCartActions("guest");
+  const { items } = cart;
   const drafts = useCartQuantityDrafts(items);
   const details = useCartProducts(items);
   const products = details.data?.data.products ?? {};
@@ -151,7 +158,7 @@ function GuestCartItems({ items }: { items: CartItem[] }) {
         <Alert type="warning" showIcon message={translate("cart.productLookupError")}
           action={<Button loading={details.isFetching} onClick={() => void details.refetch()}>{translate("storefront.retry")}</Button>} />
       )}
-      <CartItems items={items} products={products} loading={details.isPending} actions={actions} drafts={drafts}
+      <CartItems pageParam={cartPageParams[cart.kind]} items={items} products={products} loading={details.isPending} actions={actions} drafts={drafts}
         quantityIdPrefix="guest-cart-quantity" />
       <ClearCartButton guest clear={actions.clear} disabled={actions.busy || !!transfer.pendingMode} />
     </div>

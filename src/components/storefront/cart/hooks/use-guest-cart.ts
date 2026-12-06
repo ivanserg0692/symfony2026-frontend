@@ -72,6 +72,7 @@ export function useGuestCart(snapshot: ReturnType<typeof useGuestCartSnapshot>):
 
 function toGuestCartState({ state, error, refetch }: ReturnType<typeof useGuestCartSnapshot>): CartState {
   return {
+    kind: "guest",
     items: (state?.items ?? []).map(({ id, productId, quantity, sort, createdAt, updatedAt }) => ({
       id,
       catalogElementId: productId,

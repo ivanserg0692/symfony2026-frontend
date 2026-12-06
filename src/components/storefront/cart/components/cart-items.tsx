@@ -4,7 +4,8 @@ import { useTranslate } from "@refinedev/core";
 import { Button, InputNumber, Pagination } from "antd";
 import ruRU from "antd/locale/ru_RU";
 import Link from "next/link";
-import { useState, type ReactNode } from "react";
+import { useSearchParams } from "next/navigation";
+import { useEffect, useState, type ReactNode } from "react";
 import { useLocale } from "@/hooks/use-locale";
 import { getLocalizedPath } from "@/lib/i18n";
 import type { CartItem } from "@/types/cart";
@@ -53,14 +54,42 @@ type ReadOnlyCartItems = {
   items: { id: number; name: string; quantity: number; price: string; imageUrl?: string }[];
 };
 
-export function CartItems(props: EditableCartItems | ReadOnlyCartItems) {
-  const { items } = props;
+function useCartItemsPage(pageParam: string, lastPage: number) {
+  const rawPage = useSearchParams().get(pageParam);
+  const requestedPage = rawPage !== null && /^[1-9]\d*$/.test(rawPage) ? Number(rawPage) : 1;
+  const currentPage = Number.isSafeInteger(requestedPage) ? Math.min(requestedPage, lastPage) : 1;
+  const canonicalPage = currentPage === 1 ? null : String(currentPage);
+
+  useEffect(() => {
+    if (canonicalPage === rawPage) return;
+    const url = new URL(window.location.href);
+    if (url.searchParams.get(pageParam) !== rawPage) return;
+    setPageParam(url, pageParam, canonicalPage);
+    window.history.replaceState(null, "", url);
+  }, [pageParam, rawPage, canonicalPage]);
+
+  function changePage(page: number) {
+    const url = new URL(window.location.href);
+    const nextPage = page === 1 ? null : String(page);
+    if (url.searchParams.get(pageParam) === nextPage) return;
+    setPageParam(url, pageParam, nextPage);
+    window.history.pushState(null, "", url);
+  }
+
+  return { currentPage, changePage };
+}
+
+function setPageParam(url: URL, pageParam: string, value: string | null) {
+  if (value === null) url.searchParams.delete(pageParam);
+  else url.searchParams.set(pageParam, value);
+}
+
+export function CartItems(props: { pageParam: string } & (EditableCartItems | ReadOnlyCartItems)) {
+  const { items, pageParam } = props;
   const translate = useTranslate();
   const locale = useLocale();
-  const [page, setPage] = useState(1);
   const lastPage = Math.max(1, Math.ceil(items.length / PAGE_SIZE));
-  const currentPage = Math.min(page, lastPage);
-  if (page !== currentPage) setPage(currentPage);
+  const { currentPage, changePage } = useCartItemsPage(pageParam, lastPage);
 
   const firstItem = (currentPage - 1) * PAGE_SIZE;
 
@@ -91,7 +120,7 @@ export function CartItems(props: EditableCartItems | ReadOnlyCartItems) {
         <nav aria-label={translate("cart.pagination")}>
           <Pagination current={currentPage} pageSize={PAGE_SIZE} total={items.length}
             showSizeChanger={false} showLessItems locale={locale === "ru" ? ruRU.Pagination : undefined}
-            onChange={setPage} />
+            onChange={changePage} />
         </nav>
       )}
     </div>

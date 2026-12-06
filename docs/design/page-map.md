@@ -61,6 +61,8 @@ The header shows the total number of units in the cart. Hover or activate the ca
 
 The nonempty cart links to the localized checkout. Guests with items sign in and return to the cart, where they can decide what to do with guest items. Cart and Checkout share a paginated list with 10 items per page. In Checkout, buyers can save quantity changes or remove items from the account cart. The estimated total refreshes after each saved change and includes all pages. Pending saves and unsaved quantity edits on any page block order creation. The server determines final prices and inventory. After creation, Checkout shows the order number and status, refreshes the account cart and loads items from order snapshots in the same paginated list, with read-only quantities and saved order prices. When the result is unconfirmed, the buyer can refresh the cart without sending another order request.
 
+Each item list has its own URL page parameter. The cart uses `cartPage` for the account list and `guestCartPage` for the guest list. Checkout uses `checkoutPage` while editing and `orderItemsPage` for the order composition. An omitted parameter opens the first page.
+
 Checkout's CTA should say “Create order”, not “Pay”. No payment receipt, delivery date, address selector or shipment timeline may be fabricated. Cancellation is available in the API only for pending orders; enabling the buyer-facing action is gated on agreeing the incomplete stock-restoration behavior.
 
 ### Shared states and components
@@ -115,6 +117,8 @@ Candidate first scope: public discovery, reduced product detail, existing login,
 Шапка показывает общее количество единиц в корзине. По наведению или нажатию открывается панель с количеством по позициям, удалением и ссылкой на полную корзину. Страница товара отображает то же сохранённое количество.
 
 Из непустой корзины покупатель переходит на локализованную страницу оформления. Гость с товарами после входа возвращается в корзину, где может выбрать, что делать с гостевыми товарами. В корзине и Checkout используется общий список по 10 позиций на странице. В Checkout покупатель может сохранить новое количество или удалить товар из корзины аккаунта. Предварительный итог учитывает все страницы и обновляется после сохранения. Пока изменения сохраняются или на любой странице есть несохранённое количество, создать заказ нельзя. Окончательные цены и остатки определяет сервер. После создания заказа Checkout показывает его номер и статус, обновляет корзину аккаунта и загружает состав из снимков товаров. В общем списке с пагинацией видны сохранённые цены и количество без возможности редактирования. При неподтверждённом результате можно обновить корзину без повторной отправки заказа.
+
+У каждого списка свой параметр страницы в URL. В корзине `cartPage` отвечает за позиции аккаунта, а `guestCartPage` — за гостевые позиции. В Checkout `checkoutPage` используется при редактировании, а `orderItemsPage` — для состава заказа. Если параметр отсутствует, открывается первая страница.
 
 CTA — «Создать заказ», не «Оплатить». Не показывать выдуманные чек, дату доставки, адресную форму или timeline отправки. API разрешает отмену pending-заказа, но включение пользовательской кнопки требует решения по незавершённому возврату остатков.
 

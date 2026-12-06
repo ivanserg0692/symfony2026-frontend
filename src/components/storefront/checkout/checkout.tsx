@@ -143,7 +143,7 @@ function AccountCheckout({ ownerId }: { ownerId: number }) {
               action={<Button loading={details.isFetching} onClick={() => void details.refetch()}>{translate("storefront.retry")}</Button>} />
           )}
           <div className="storefront-cart">
-            <CartItems items={cart.items} products={products} loading={details.isPending} drafts={drafts}
+            <CartItems pageParam="checkoutPage" items={cart.items} products={products} loading={details.isPending} drafts={drafts}
               actions={{ ...actions, busy: busy || checkingCart }} keepFailedDraft />
             <aside aria-labelledby="checkout-total">
               <Card>
@@ -203,7 +203,7 @@ function CheckoutSuccess({ order, ownerId }: { order: CreatedOrder; ownerId: num
       ) : detail && (
         <Card>
           <h2>{translate("checkout.items")}</h2>
-          <CartItems editable={false} items={detail.items.map((item) => {
+          <CartItems pageParam="orderItemsPage" editable={false} items={detail.items.map((item) => {
             const { name, pictureKey } = item.productSnapshot.product;
             return {
               id: item.id,

@@ -3,6 +3,7 @@ import type { CartItem } from "@/types/cart";
 export type CartReadError = { message: string; statusCode?: number };
 
 export type CartState = {
+  kind: "account" | "guest";
   items: CartItem[];
   error: CartReadError | null;
   isPending: boolean;

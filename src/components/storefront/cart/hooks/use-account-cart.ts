@@ -23,6 +23,7 @@ export function useAccountCart(ownerId: number | undefined, checkingIdentity: bo
   });
 
   return {
+    kind: "account",
     items: query.data?.data ?? [],
     error: query.error,
     isPending: query.isPending,
