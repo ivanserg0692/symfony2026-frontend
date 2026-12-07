@@ -6,7 +6,7 @@ import { Alert, Button, Card, Flex, Result, Skeleton } from "antd";
 import Link from "next/link";
 import { useState } from "react";
 import { useLocale } from "@/hooks/use-locale";
-import { API_URL, ApiError } from "@/lib/api-client";
+import { ApiError } from "@/lib/api-client";
 import { getLocalizedPath } from "@/lib/i18n";
 import { loginWithReturn } from "@/lib/login-return";
 import { orders } from "@/providers/storefront-resources";
@@ -16,6 +16,7 @@ import { useCartSession } from "../cart/cart-provider";
 import { CartItems, useCartQuantityDrafts } from "../cart/components/cart-items";
 import { useCartActions, useCartProducts } from "../cart/hooks/use-cart";
 import { formatCatalogAmount } from "../catalog/price";
+import { OrderItems } from "../orders/order-items";
 
 type CheckoutError = "signInRequired" | "cartChanged" | "rejected" | "unconfirmed";
 
@@ -187,34 +188,21 @@ function CheckoutSuccess({ order, ownerId }: { order: CreatedOrder; ownerId: num
   });
   const detail = query.data?.data;
   const status = detail?.status ?? order.status;
-  const priceFormat = new Intl.NumberFormat(locale, {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
-
   return (
     <div className="storefront-cart__section">
       <Result className="storefront-cart__state" status="success" title={translate("checkout.created", { id: order.id })}
         subTitle={translate("checkout.status." + status)}
-        extra={<Button type="primary" href={getLocalizedPath(locale, "/catalog")}>{translate("storefront.toCatalog")}</Button>} />
+        extra={<Flex wrap gap="small" justify="center">
+          <Button type="primary" href={getLocalizedPath(locale, "/account/orders/" + order.id)}>{translate("orders.openOrder")}</Button>
+          <Button href={getLocalizedPath(locale, "/catalog")}>{translate("storefront.toCatalog")}</Button>
+        </Flex>} />
       {query.isPending ? <Skeleton active /> : query.isError ? (
         <Alert type="warning" showIcon message={translate("checkout.detailsError")}
           action={<Button loading={query.isFetching} onClick={() => void query.refetch()}>{translate("storefront.retry")}</Button>} />
       ) : detail && (
         <Card>
           <h2>{translate("checkout.items")}</h2>
-          <CartItems pageParam="orderItemsPage" editable={false} items={detail.items.map((item) => {
-            const { name, pictureKey } = item.productSnapshot.product;
-            return {
-              id: item.id,
-              name,
-              quantity: item.quantity,
-              price: priceFormat.format(Number(item.finalUnitPrice)),
-              imageUrl: pictureKey
-                ? API_URL.replace(/\/+$/, "") + "/catalog/media/" + pictureKey.split("/").map(encodeURIComponent).join("/")
-                : undefined,
-            };
-          })} />
+          <OrderItems items={detail.items} />
         </Card>
       )}
     </div>

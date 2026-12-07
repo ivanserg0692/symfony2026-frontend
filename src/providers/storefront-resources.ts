@@ -21,6 +21,8 @@ export const cartItems = {
 
 export const orders = {
   name: "orders",
+  list: "/:locale/account/orders",
+  show: "/:locale/account/orders/:id",
   create: "/:locale/checkout",
   meta: { dataProviderName: "orders" },
 } satisfies ResourceProps;

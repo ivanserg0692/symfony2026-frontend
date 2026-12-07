@@ -75,6 +75,7 @@ const StorefrontShell = ({ children }: PropsWithChildren) => {
                 <Dropdown
                   trigger={["click"]}
                   menu={{ items: [
+                    { key: "orders", label: <Link href={getLocalizedPath(locale, "/account/orders")}>{translate("orders.title")}</Link> },
                     { key: "notifications", label: <Link href={getLocalizedPath(locale, "/notifications")}>{translate("notifications.title")}</Link> },
                     { key: "news", label: <Link href={getLocalizedPath(locale, "/news")}>{translate("news.title")}</Link> },
                   ] }}

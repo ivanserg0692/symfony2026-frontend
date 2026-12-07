@@ -9,6 +9,7 @@ import { CartMenu } from "@/components/storefront/cart/components/cart-menu";
 import { CartProvider } from "@/components/storefront/cart/cart-provider";
 import { guestCartKey, readGuestCart } from "@/components/storefront/cart/guest-cart-storage";
 import { StorefrontCheckout } from "@/components/storefront/checkout/checkout";
+import { StorefrontOrder, StorefrontOrders } from "@/components/storefront/orders/orders";
 import { ProductCard } from "@/components/storefront/catalog/product-card";
 import { API_URL } from "@/lib/api-client";
 import { safeLoginReturn } from "@/lib/login-return";
@@ -107,7 +108,8 @@ describe("storefront cart", () => {
       return json({ id: 81, status: "pending", items: [] }, 201);
     };
     vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
-      const path = new URL(url).pathname.replace("/api/v1", "");
+      const requestUrl = new URL(url);
+      const path = requestUrl.pathname.replace("/api/v1", "");
       const method = init.method ?? "GET";
       const body = typeof init.body === "string" ? JSON.parse(init.body) : null;
       requests.push({ path, method, body });
@@ -128,8 +130,19 @@ describe("storefront cart", () => {
         return cartStatus === 200 ? json({ id: ownerId, items }) : json({}, cartStatus);
       }
       if (path === "/orders" && method === "POST") return sendOrder();
+      const orderSummary = {
+        status: "pending", createdAt: "2026-12-01T10:00:00Z",
+        totalPrice: "124.90", totalDiscount: "25.00", finalPrice: "99.90",
+      };
+      if (path === "/orders" && method === "GET") {
+        const page = Number(requestUrl.searchParams.get("page"));
+        return json({
+          items: [{ ...orderSummary, id: page === 2 ? 81 : 82 }],
+          pagination: { page, limit: 20, total: 21, pages: 2 },
+        });
+      }
       if (path === "/orders/81" && method === "GET") return json({
-        id: 81, status: "pending", items: Array.from({ length: 11 }, (_, index) => ({
+        ...orderSummary, id: 81, items: Array.from({ length: 11 }, (_, index) => ({
           id: index + 1,
           quantity: index === 0 ? 2 : 1,
           finalUnitPrice: index === 0 ? "99.90" : "10.00",
@@ -139,6 +152,7 @@ describe("storefront cart", () => {
           } },
         })),
       });
+      if (path === "/orders/999" && method === "GET") return json({}, 404);
       if (path === "/cart/transfer" && method === "POST") {
         const previous = completedTransfers.get(body.operationId);
         if (previous) return json(previous);
@@ -885,10 +899,63 @@ describe("storefront cart", () => {
     await waitFor(() => expect(requests.some(({ path }) => path === "/auth/logout")).toBe(true));
   });
 
+  it("loads only the expanded order and previews ten items without item pagination", async () => {
+    ownerId = 7;
+    await act(async () => window.history.replaceState({}, "", "/ru/account/orders?ordersPage=2&orderItemsPage=2#history"));
+    await mount(<StorefrontOrders />);
+    await waitFor(() => expect(text()).toContain("Заказ №81"));
+    expect(text()).not.toContain("Заказ №82");
+    expect(requests.some(({ path }) => path === "/orders/81")).toBe(false);
+    expect(vi.mocked(fetch).mock.calls.some(([url]) => {
+      const { pathname, searchParams } = new URL(String(url));
+      return pathname.endsWith("/orders") && searchParams.get("page") === "2" && searchParams.get("limit") === "20";
+    })).toBe(true);
+
+    await click(container.querySelector<HTMLElement>(".ant-collapse-header")!);
+    await waitFor(() => expect(text()).toContain("Клавиатура из снимка"));
+    const list = container.querySelector(".storefront-cart__items")!;
+    expect(list.children).toHaveLength(10);
+    expect(text()).not.toContain("Позиция заказа 11");
+    expect(text()).toContain("…");
+    expect(links()).toContain("/ru/account/orders/81");
+    expect(container.querySelectorAll(".ant-pagination")).toHaveLength(1);
+    expect(window.location.search).toBe("?ordersPage=2&orderItemsPage=2");
+
+    await click(container.querySelector<HTMLElement>('.ant-pagination-item[title="1"]')!);
+    await waitFor(() => expect(text()).toContain("Заказ №82"));
+    expect(window.location.search + window.location.hash).toBe("?orderItemsPage=2#history");
+    await act(async () => window.history.back());
+    await waitFor(() => expect(text()).toContain("Заказ №81"));
+    expect(window.location.search).toBe("?ordersPage=2&orderItemsPage=2");
+  });
+
+  it("opens the full order by URL and starts on the requested item page", async () => {
+    ownerId = 7;
+    await act(async () => window.history.replaceState({}, "", "/ru/account/orders/81?orderItemsPage=2"));
+    await mount(<StorefrontOrder id={81} />);
+    await waitFor(() => expect(text()).toContain("Позиция заказа 11"));
+    expect(text()).toContain("99,90");
+    expect(text()).not.toContain("Клавиатура из снимка");
+    expect(links()).toContain("/ru/account/orders");
+    expect(requests.some(({ path }) => path === "/orders")).toBe(false);
+
+    await mount(<StorefrontOrder id={999} />);
+    await waitFor(() => expect(text()).toContain("Заказ не найден"));
+  });
+
+  it("offers a return link for guests and does not request private order data", async () => {
+    ownerId = null;
+    await mount(<StorefrontOrder id={81} />);
+    await waitFor(() => expect(links()).toContain("/ru/login?to=%2Fru%2Faccount%2Forders%2F81"));
+    expect(requests.some(({ path }) => path.startsWith("/orders"))).toBe(false);
+  });
+
   it("allows only known return routes in the active locale", () => {
     expect(safeLoginReturn("ru", "/ru/cart")).toBe("/ru/cart");
     expect(safeLoginReturn("en", "/en/product/7")).toBe("/en/product/7");
     expect(safeLoginReturn("en", "/en/news/show/article")).toBe("/en/news/show/article");
+    expect(safeLoginReturn("ru", "/ru/account/orders")).toBe("/ru/account/orders");
+    expect(safeLoginReturn("ru", "/ru/account/orders/81")).toBe("/ru/account/orders/81");
     for (const path of ["/en/cart", "//example.com", "https://example.com/ru/cart", "/ru/cart\n",
       "/ru/%2F%2Fevil.example", "/ru/product/../cart", "/ru/cart?to=//evil.example", ["/ru/cart", "/ru/product/7"]]) {
       expect(safeLoginReturn("ru", path)).toBeUndefined();

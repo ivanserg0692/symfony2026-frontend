@@ -4,9 +4,9 @@ import { useTranslate } from "@refinedev/core";
 import { Button, InputNumber, Pagination } from "antd";
 import ruRU from "antd/locale/ru_RU";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { useLocale } from "@/hooks/use-locale";
+import { useUrlPage } from "@/hooks/use-url-page";
 import { getLocalizedPath } from "@/lib/i18n";
 import type { CartItem } from "@/types/cart";
 import type { CatalogElementDetail, CatalogPicture as Picture } from "@/types/catalog";
@@ -14,7 +14,7 @@ import { CatalogPicture, PictureAttribution } from "../../catalog-picture";
 import { effectiveCatalogPrice, formatCatalogAmount } from "../../catalog/price";
 import type { useCartActions } from "../hooks/use-cart";
 
-const PAGE_SIZE = 10;
+export const CART_ITEMS_PAGE_SIZE = 10;
 
 export function useCartQuantityDrafts(items: CartItem[]) {
   const [values, setValues] = useState<Partial<Record<number, number | null>>>({});
@@ -40,6 +40,7 @@ export function useCartQuantityDrafts(items: CartItem[]) {
 
 type EditableCartItems = {
   editable?: true;
+  pageParam: string;
   items: CartItem[];
   products: Record<number, CatalogElementDetail>;
   loading: boolean;
@@ -51,58 +52,29 @@ type EditableCartItems = {
 
 type ReadOnlyCartItems = {
   editable: false;
+  pageParam?: string;
   items: { id: number; name: string; quantity: number; price: string; imageUrl?: string }[];
 };
 
-function useCartItemsPage(pageParam: string, lastPage: number) {
-  const rawPage = useSearchParams().get(pageParam);
-  const requestedPage = rawPage !== null && /^[1-9]\d*$/.test(rawPage) ? Number(rawPage) : 1;
-  const currentPage = Number.isSafeInteger(requestedPage) ? Math.min(requestedPage, lastPage) : 1;
-  const canonicalPage = currentPage === 1 ? null : String(currentPage);
-
-  useEffect(() => {
-    if (canonicalPage === rawPage) return;
-    const url = new URL(window.location.href);
-    if (url.searchParams.get(pageParam) !== rawPage) return;
-    setPageParam(url, pageParam, canonicalPage);
-    window.history.replaceState(null, "", url);
-  }, [pageParam, rawPage, canonicalPage]);
-
-  function changePage(page: number) {
-    const url = new URL(window.location.href);
-    const nextPage = page === 1 ? null : String(page);
-    if (url.searchParams.get(pageParam) === nextPage) return;
-    setPageParam(url, pageParam, nextPage);
-    window.history.pushState(null, "", url);
-  }
-
-  return { currentPage, changePage };
-}
-
-function setPageParam(url: URL, pageParam: string, value: string | null) {
-  if (value === null) url.searchParams.delete(pageParam);
-  else url.searchParams.set(pageParam, value);
-}
-
-export function CartItems(props: { pageParam: string } & (EditableCartItems | ReadOnlyCartItems)) {
+export function CartItems(props: EditableCartItems | ReadOnlyCartItems) {
   const { items, pageParam } = props;
   const translate = useTranslate();
   const locale = useLocale();
-  const lastPage = Math.max(1, Math.ceil(items.length / PAGE_SIZE));
-  const { currentPage, changePage } = useCartItemsPage(pageParam, lastPage);
-
-  const firstItem = (currentPage - 1) * PAGE_SIZE;
+  const lastPage = Math.max(1, Math.ceil(items.length / CART_ITEMS_PAGE_SIZE));
+  const { currentPage, changePage } = useUrlPage(pageParam, lastPage);
+  const firstItem = (currentPage - 1) * CART_ITEMS_PAGE_SIZE;
+  const end = firstItem + CART_ITEMS_PAGE_SIZE;
 
   return (
     <div className="storefront-cart__list">
       <ul className="storefront-cart__items">
         {props.editable === false
-          ? props.items.slice(firstItem, firstItem + PAGE_SIZE).map((item) => (
+          ? props.items.slice(firstItem, end).map((item) => (
             <CartRow key={item.id} name={item.name} price={item.price} picture={null} imageUrl={item.imageUrl}>
               <span className="storefront-cart__quantity">{translate("checkout.quantity", { count: item.quantity })}</span>
             </CartRow>
           ))
-          : props.items.slice(firstItem, firstItem + PAGE_SIZE).map((item) => (
+          : props.items.slice(firstItem, end).map((item) => (
             <EditableCartRow key={item.id} item={item} product={props.products[item.catalogElementId]}
               loading={props.loading} quantityIdPrefix={props.quantityIdPrefix ?? "cart-quantity"} busy={props.actions.busy}
               quantity={props.drafts.quantity(item)}
@@ -116,11 +88,11 @@ export function CartItems(props: { pageParam: string } & (EditableCartItems | Re
               }} />
           ))}
       </ul>
-      {lastPage > 1 && (
+      {pageParam && lastPage > 1 && (
         <nav aria-label={translate("cart.pagination")}>
-          <Pagination current={currentPage} pageSize={PAGE_SIZE} total={items.length}
+          <Pagination current={currentPage} pageSize={CART_ITEMS_PAGE_SIZE} total={items.length}
             showSizeChanger={false} showLessItems locale={locale === "ru" ? ruRU.Pagination : undefined}
-            onChange={changePage} />
+            onChange={(page) => changePage(page)} />
         </nav>
       )}
     </div>

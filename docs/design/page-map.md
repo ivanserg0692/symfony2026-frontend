@@ -42,8 +42,8 @@ API paths in this table omit `/api/v1`.
 | `/checkout` | Edit cart items, review estimated total, confirm order, view result | GET cart + catalog details; PATCH/DELETE cart items; POST orders; GET orders/{id} | Implemented for the account cart. Address, delivery and payment require additional API contracts. |
 | `/login` | Email/password, Turnstile, validation/error/pending states | GET auth/csrf, POST auth/login, GET auth/me | Supported contract; browser cookies/CORS and Turnstile configuration must work |
 | `/account` | Read-only identity, order/notification links, logout | GET auth/me, POST auth/logout | Partial: no profile editing/password-change API |
-| `/account/orders` | Order list, status, dates, totals, pagination | GET orders | Supported; only current owner's orders |
-| `/account/orders/{id}` | Historical item details, totals, status, cancel confirmation | GET orders/{id}, POST orders/{id}/cancel | Partial: detail exists; cancellation stock restoration is unfinished |
+| `/account/orders` | Order history with status, dates, totals and an expandable preview of up to 10 items | GET orders, GET orders/{id} on expansion | Implemented for the account owner. The `ordersPage` URL parameter controls server pagination. |
+| `/account/orders/{id}` | Full historical item list, totals, discount and status | GET orders/{id} | Implemented for the account owner. The `orderItemsPage` URL parameter controls item pagination. |
 | `/news` | Searchable text cards/list, dates, pagination | GET news | Supported; no cover image field |
 | `/news/{slug}` | Publication title/body/brief/date/author, back link | GET news/{slug} | Supported; preserve visibility and 404 behavior |
 | `/account/notifications` | Notification list, read/delete/clear actions, pagination | Notification GET/PATCH/DELETE | Supported; total unread counter absent |
@@ -99,8 +99,8 @@ Candidate first scope: public discovery, reduced product detail, existing login,
 | `/checkout` | Редактирование позиций, предварительный итог, подтверждение, результат | GET cart + детали товаров; PATCH/DELETE позиций корзины; POST orders; GET orders/{id} | Реализовано для корзины аккаунта. Для адреса, доставки и оплаты нужны дополнительные контракты API. |
 | `/login` | Email/password, Turnstile, валидация, ошибки/pending | GET auth/csrf, POST auth/login, GET auth/me | Контракт поддерживается; нужны рабочие cookies/CORS/Turnstile |
 | `/account` | Просмотр профиля, ссылки на заказы/уведомления, выход | GET auth/me, POST auth/logout | Частично: нет изменения профиля/пароля |
-| `/account/orders` | Список, статусы, даты, суммы, пагинация | GET orders | Поддерживается, только свои заказы |
-| `/account/orders/{id}` | Исторический состав, суммы, статус, подтверждение отмены | GET orders/{id}, POST orders/{id}/cancel | Частично: просмотр есть, возврат остатков при отмене не завершён |
+| `/account/orders` | История со статусом, датой, суммой и раскрывающимся составом до 10 позиций | GET orders, GET orders/{id} при раскрытии | Реализовано для владельца аккаунта. Серверная пагинация использует параметр `ordersPage`. |
+| `/account/orders/{id}` | Полный исторический состав, суммы, скидка и статус | GET orders/{id} | Реализовано для владельца аккаунта. Страница состава задаётся параметром `orderItemsPage`. |
 | `/news` | Поиск, текстовые карточки/список, даты, пагинация | GET news | Поддерживается, обложки нет |
 | `/news/{slug}` | Заголовок, текст/анонс, дата/автор, возврат | GET news/{slug} | Поддерживается; сохранять видимость/404 |
 | `/account/notifications` | Список, прочтение/удаление/очистка, пагинация | Notification GET/PATCH/DELETE | Поддерживается; нет общего unread count |

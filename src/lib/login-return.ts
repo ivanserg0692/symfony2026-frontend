@@ -6,7 +6,7 @@ export function safeLoginReturn(locale: Locale, value: unknown): string | undefi
   }
 
   const path = value.slice(locale.length + 1);
-  return /^\/(?:cart|notifications|news(?:\/show\/[a-zA-Z0-9_-]+)?|product\/[1-9][0-9]*)$/.test(path)
+  return /^\/(?:cart|notifications|news(?:\/show\/[a-zA-Z0-9_-]+)?|product\/[1-9][0-9]*|account\/orders(?:\/[1-9][0-9]*)?)$/.test(path)
     && !/[\r\n]/.test(path) ? value : undefined;
 }
 
